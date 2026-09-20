@@ -1,0 +1,246 @@
+<meta charset="utf-8">
+<title>LLM 部件手册</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@500;700;900&family=Noto+Serif+SC:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+  :root {
+    --paper: #F7F9F8;
+    --ink: #1E2A2B;
+    --muted: #5C6B6B;
+    --line: #D5DEDC;
+    --panel: #FFFFFF;
+    --chip: #EDF2F0;
+    --hot: #D95D39;
+    --hot-soft: #F8E3DA;
+    --cool: #2F7DC0;
+    --cool-soft: #DEEAF5;
+    --ok: #3F8E5C;
+    --ok-soft: #DFEEE4;
+    --bad: #C2402F;
+    --bad-soft: #F6DFDB;
+    --gray-soft: #E7ECEA;
+    --sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --serif: "Noto Serif SC", "Songti SC", serif;
+    --mono: "JetBrains Mono", "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #14181B; --ink: #E3E7E6; --muted: #97A5A3; --line: #2C3438;
+      --panel: #1B2125; --chip: #232B2F;
+      --hot: #E8794F; --hot-soft: #3A2620;
+      --cool: #5FA3DC; --cool-soft: #1D2C3A;
+      --ok: #6CB588; --ok-soft: #1E2F26;
+      --bad: #E06A57; --bad-soft: #38211E;
+      --gray-soft: #262E31;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #14181B; --ink: #E3E7E6; --muted: #97A5A3; --line: #2C3438;
+    --panel: #1B2125; --chip: #232B2F;
+    --hot: #E8794F; --hot-soft: #3A2620;
+    --cool: #5FA3DC; --cool-soft: #1D2C3A;
+    --ok: #6CB588; --ok-soft: #1E2F26;
+    --bad: #E06A57; --bad-soft: #38211E;
+    --gray-soft: #262E31;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--paper); color: var(--ink); font-family: var(--serif); font-size: 16.5px; line-height: 1.95; margin: 0; padding: 0 20px 96px; -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 730px; margin: 0 auto; }
+  header.doc { padding: 64px 0 8px; }
+  .eyebrow { font-family: var(--sans); font-size: 12px; font-weight: 700; letter-spacing: .22em; color: var(--muted); text-transform: uppercase; }
+  h1 { font-family: var(--sans); font-weight: 900; font-size: 40px; line-height: 1.25; margin: 10px 0 14px; letter-spacing: .01em; text-wrap: balance; }
+  .lede { color: var(--muted); font-size: 16px; margin: 0 0 28px; max-width: 40em; }
+  nav.toc { border: 1px solid var(--line); border-radius: 10px; padding: 18px 22px; margin: 8px 0 44px; background: var(--panel); font-family: var(--sans); font-size: 14.5px; line-height: 2.1; }
+  nav.toc .toc-t { font-weight: 700; font-size: 13px; letter-spacing: .12em; color: var(--muted); margin-bottom: 4px; }
+  nav.toc a { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--line); }
+  nav.toc a:hover, nav.toc a:focus-visible { border-bottom-color: var(--hot); color: var(--hot); }
+  nav.toc ul { margin: 0; padding-left: 1.4em; }
+  h2 { font-family: var(--sans); font-weight: 900; font-size: 27px; line-height: 1.35; margin: 72px 0 10px; text-wrap: balance; }
+  h2 .chn { display: block; font-size: 12px; font-weight: 700; letter-spacing: .22em; color: var(--hot); margin-bottom: 8px; }
+  h3 { font-family: var(--sans); font-weight: 700; font-size: 19px; margin: 40px 0 4px; line-height: 1.5; text-wrap: balance; }
+  p { margin: 14px 0; }
+  strong { font-weight: 700; }
+  em { font-style: normal; text-emphasis: dot; text-emphasis-position: under right; }
+  code, .tok { font-family: var(--mono); font-size: .85em; background: var(--chip); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px 2px; white-space: nowrap; }
+  .formula { font-family: var(--mono); font-size: 14px; background: var(--chip); border: 1px solid var(--line); border-radius: 8px; padding: 10px 16px; margin: 18px 0 0; overflow-x: auto; white-space: nowrap; text-align: center; }
+  .dims { font-family: var(--sans); font-size: 13.5px; color: var(--muted); background: var(--panel); border: 1px dashed var(--line); border-top: none; border-radius: 0 0 8px 8px; padding: 10px 16px; margin: 0 8px 18px; line-height: 2.05; }
+  .dims b { color: var(--ink); font-family: var(--mono); font-size: 12.5px; }
+  .dims .dim { font-family: var(--mono); font-size: 12px; color: var(--cool); white-space: nowrap; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 20px; }
+  .chip-tag { font-family: var(--sans); font-size: 12.5px; font-weight: 700; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 2px 14px; background: var(--panel); }
+  .chip-tag.hot { color: var(--hot); border-color: var(--hot); }
+  .callout { border: 1px solid var(--line); border-left: 4px solid var(--hot); border-radius: 0 10px 10px 0; background: var(--panel); padding: 14px 20px; margin: 28px 0; font-size: 15.5px; }
+  .callout .ct { font-family: var(--sans); font-weight: 700; font-size: 13px; letter-spacing: .14em; color: var(--hot); margin-bottom: 6px; }
+  .callout.misc { border-left-color: var(--cool); }
+  .callout.misc .ct { color: var(--cool); }
+  .callout p { margin: 8px 0; }
+  .note { border: 1px solid var(--line); border-radius: 10px; background: var(--chip); padding: 12px 18px; margin: 22px 0; font-size: 15px; }
+  table { border-collapse: collapse; width: 100%; margin: 24px 0; font-family: var(--sans); font-size: 14px; line-height: 1.7; font-variant-numeric: tabular-nums; }
+  th, td { border: 1px solid var(--line); padding: 9px 12px; text-align: left; vertical-align: top; }
+  th { background: var(--chip); font-weight: 700; font-size: 13px; }
+  td.num { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+  .tbl-scroll { overflow-x: auto; }
+  ul, ol { padding-left: 1.6em; }
+  li { margin: 6px 0; }
+  a { color: var(--cool); text-decoration: none; border-bottom: 1px solid var(--line); }
+  a:hover, a:focus-visible { color: var(--hot); border-bottom-color: var(--hot); }
+  hr { border: none; border-top: 1px solid var(--line); margin: 56px 0; }
+  .fin { color: var(--muted); font-family: var(--sans); font-size: 14px; margin-top: 48px; }
+</style>
+
+<div class="wrap">
+
+<header class="doc">
+  <div class="eyebrow">讲义配套 · 技术词条库 · 2026-08</div>
+  <h1>LLM 部件手册</h1>
+  <p class="lede">与两讲讲义（《<a href="https://claude.ai/code/artifact/3390d889-bc7f-466c-b054-5afb916b0cc1">从 Prefill 到全双工</a>》《<a href="https://claude.ai/code/artifact/b45da51a-86a3-4634-a701-4957992db05d">从 Transformer 到全模态</a>》）配套使用的深挖词条库。分层阅读约定：<b>讲义主线只讲每个部件「解决什么、装在哪、原理一句话」；计算细节、维度推演、历史典故和常见误解，收在这里逐条展开</b>。全库沿用同一个贯穿案例——客户问「请问这款车衣多少钱？」——每个公式的变量都标注物理意义与维度。词条按提问陆续生长。</p>
+  <nav class="toc">
+    <div class="toc-t">词条目录</div>
+    <ul>
+      <li><a href="#gqa">MQA / GQA —— KV 头共享</a></li>
+      <li><a href="#mla">MLA —— 多头潜注意力与潜向量 c</a></li>
+    </ul>
+    <div class="toc-t" style="margin-top:12px">待收录（按需展开）</div>
+    <ul style="color:var(--muted)">
+      <li>NSA 三支路的块选择与训练细节 · MoE 负载均衡与 aux-loss-free 推导 · MTP 训练目标 · GRPO 目标函数逐项拆解 · RoPE 的旋转数学 · speculative 验证算法</li>
+    </ul>
+  </nav>
+</header>
+
+<!-- ============ 词条：GQA ============ -->
+<h2 id="gqa"><span class="chn">词条 · 注意力插槽</span>MQA / GQA：KV 头共享</h2>
+<div class="chips">
+  <span class="chip-tag hot">解决：KV cache 太大</span>
+  <span class="chip-tag">装配位置：注意力子层的 W_K / W_V</span>
+  <span class="chip-tag">出处：<a href="https://arxiv.org/abs/2305.13245">GQA (2023)</a></span>
+  <span class="chip-tag">讲义：第二讲 2.1 · 图 8</span>
+</div>
+
+<h3>一句话</h3>
+<p>MQA = multi-query attention（多查询注意力），GQA = grouped-query attention（分组查询注意力）。28 个 Q 头保留各自独立的「提问方式」，但被查询的 K/V 只造 4 套（GQA）或 1 套（MQA）——<strong>缩的是投影矩阵本身，不是事后合并</strong>。</p>
+
+<h3>核心辨析：不是「算 28 份存 4 份」，而是「天生只长 4 份」</h3>
+<p>常见误解是以为 GQA 先算出 28 组 K/V 再分组求平均。实际上差别在 W_K、W_V 的<strong>尺寸</strong>上——模型从结构上就只有 4 组 K/V 投影，任何时刻都不存在 28 组，自然没有平均、合并、压缩的动作。以「车衣」这个 token 为例（Qwen2.5-7B）：</p>
+
+<div class="formula">q = x · W_Q　　k = x · W_K　　v = x · W_V</div>
+<div class="dims">
+  <b>x</b>　「车衣」在本层的隐向量（残差流载荷）<span class="dim">[1×3584]</span><br>
+  <b>W_Q</b>　查询投影，全 token 共用 <span class="dim">[3584×3584]</span>——输出切成 28 段，每段一个 Q 头<br>
+  <b>W_K, W_V</b>　键/值投影。MHA 版是 <span class="dim">[3584×3584]</span>（28 组）；<strong>GQA 版只有 <span class="dim">[3584×512]</span>（4 组）</strong>——矩阵本身小了 7 倍<br>
+  <b>q</b>　「车衣」的 28 张购物清单 <span class="dim">[1×3584] → 28 × [1×128]</span><br>
+  <b>k, v</b>　「车衣」挂出的招牌与货，<strong>只有 4 套</strong> <span class="dim">[1×512] → 4 × [1×128]</span>
+</div>
+
+<h3>存的时候怎么存</h3>
+<p>非常朴素：「车衣」过这一层时算出 k₁…k₄、v₁…v₄，共 8 × 128 = 1024 个数（bf16 下 2.0 KB），原样追加进 KV cache，完事。逐 token、逐层如此，没有任何跨头的后处理。</p>
+
+<h3>用的时候：7 张不同的清单，逛同一个摊位</h3>
+<p>注意力按固定分组接线：Q 头 1–7 读 (k₁,v₁)，Q 头 8–14 读 (k₂,v₂)，依此类推。关键点：<strong>共享 K/V ≠ 共享注意力模式</strong>。同组 7 个 Q 头的投影各不相同，拿 7 个不同的 q 去和同一个 k 打分，得到 7 张完全不同的权重表：</p>
+
+<div class="formula">分数ᵢ = qᵢ · k_gᵀ　（i 属于组 g）</div>
+<div class="dims">
+  <b>qᵢ</b>　第 i 个 Q 头的清单 <span class="dim">[1×128]</span>，组内 7 个头各不相同<br>
+  <b>k_g</b>　历史某 token 在组 g 的招牌 <span class="dim">[1×128]</span>，组内 7 个头共读这一份<br>
+  <b>分数ᵢ</b>　一个标量；对全部 t 个历史 token 打完 → <span class="dim">[1×t]</span>，softmax 后就是第 i 头<strong>专属</strong>的权重表
+</div>
+
+<p>第一讲说多头的价值是「28 张独立的权重表」——这个价值在 GQA 里原封未动，28 张一张不少。被砍掉的只是摊位的份数。</p>
+
+<h3>凭什么 4 套摊位能伺候 28 张清单</h3>
+<ul>
+  <li><strong>经验事实：MHA 的 28 组 K/V 本来就高度冗余。</strong>对训练好的 MHA 模型做分析，不同头的 K、V 相关性很高——多头的表达力主要来自 Q 的多样性和 W_O 的组合，不是 K/V 的多样性。GQA 砍掉的是重复副本。</li>
+  <li><strong>训练机制：模型带着这个接线图从零训出来。</strong>梯度会逼着每组 K/V 把「同时服务 7 种问法」所需的检索线索都编码进那 128 维里。存下来的数的意义不是被事后定义的，是被训练塑造的。</li>
+</ul>
+
+<h3>历史典故：「求平均」真出现过——在权重上</h3>
+<p><a href="https://arxiv.org/abs/2305.13245">GQA 原论文</a>的改造路线：把已训练好的 MHA 模型转成 GQA 时，把每组 7 个头的 K/V <strong>投影矩阵做平均（mean-pooling）当初始值</strong>，再用原预训练约 5% 的算力继续训练（uptraining）适应新结构。也就是说「平均」发生在权重矩阵上、且只作初始化。现在的新模型（Llama 3、Qwen 全系）都从第一步就按 GQA 结构训练，不经过这个环节。</p>
+
+<h3>MQA 为什么让位给 GQA</h3>
+<p>MQA（<a href="https://arxiv.org/abs/1911.02150">Shazeer 2019</a>）走极端：28 头共用 1 组，缓存降到 1/28，但「一块招牌伺候 28 种问法」超出编码容量，质量下降可测。GQA 的 4–8 组是实验找到的甜点位：缓存 1/7，质量几乎无损——遂成 dense 模型默认配置。</p>
+
+<div class="callout misc">
+  <div class="ct">常见误解</div>
+  <p><b>「分组求平均后存下来」</b>——不存在这个动作：GQA 是结构性的，K/V 从出生起就只有 4 组。平均只在「旧 MHA 模型改造成 GQA」的权重初始化里出现过，且后面跟着继续训练。</p>
+  <p><b>「共享 KV 会让 7 个头看到的东西一样」</b>——不会：权重表由 q 和 k 共同决定，7 个不同的 q 对同一份 k 产生 7 张不同的表；损失的只是 K/V 侧的表达多样性，而那一侧本来就冗余。</p>
+</div>
+
+<p class="fin" style="margin-top:24px">关联：<a href="#mla">MLA 词条</a>（另一条压缩轴）· 第二讲 2.1 / 图 8 · 第一讲 KV cache 三铁律</p>
+
+<hr>
+
+<!-- ============ 词条：MLA ============ -->
+<h2 id="mla"><span class="chn">词条 · 注意力插槽</span>MLA：多头潜注意力与潜向量 c</h2>
+<div class="chips">
+  <span class="chip-tag hot">解决：KV cache 太大（比 GQA 更狠且不减头）</span>
+  <span class="chip-tag">装配位置：注意力子层的 K/V 通路整体重构</span>
+  <span class="chip-tag">出处：<a href="https://arxiv.org/abs/2405.04434">DeepSeek-V2 (2024)</a></span>
+  <span class="chip-tag">讲义：第二讲 2.2 · 图 8</span>
+</div>
+
+<h3>一句话</h3>
+<p>MLA = multi-head latent attention（多头潜注意力）。GQA 在「份数」轴上去冗余，MLA 在「维度」轴上去冗余：<strong>每个 token 只在缓存里存一张 512 维的「母底片」c，128 个头各持一套专属「药水」按需冲印出自己的 K/V</strong>——而数学吸收技巧让冲印根本不必发生。</p>
+
+<h3>c 怎么算：一次降维投影</h3>
+<p>计算和算 k、v 一模一样，只是矩阵换了形状（以下均为 DeepSeek-V3 维度；仍以「车衣」为例）：</p>
+
+<div class="formula">c = x · W_DKV　　　k_R = RoPE( x · W_KR )</div>
+<div class="dims">
+  <b>x</b>　「车衣」在本层的隐向量 <span class="dim">[1×7168]</span>（V3 比 7B 基准机宽）<br>
+  <b>W_DKV</b>　降维矩阵（D = down），学出来的压缩器 <span class="dim">[7168×512]</span><br>
+  <b>c</b>　「车衣」的内容母底片，<strong>进缓存</strong> <span class="dim">[1×512]</span>——不带任何位置信息<br>
+  <b>W_KR</b>　位置通道投影 <span class="dim">[7168×64]</span><br>
+  <b>k_R</b>　「车衣」的位置戳（按其位置旋转过），全部头共用，<strong>进缓存</strong> <span class="dim">[1×64]</span><br>
+  每 token 每层缓存合计：512 + 64 = 576 个数 ≈ <span class="dim">1.1 KB</span>（bf16）
+</div>
+
+<h3>用的时候：按头冲印（概念上）</h3>
+<div class="formula">k_C⁽ⁱ⁾ = c · W_UK⁽ⁱ⁾　　v⁽ⁱ⁾ = c · W_UV⁽ⁱ⁾　　（i = 1 … 128）</div>
+<div class="dims">
+  <b>W_UK⁽ⁱ⁾, W_UV⁽ⁱ⁾</b>　第 i 头的升维矩阵（U = up），即该头专属的「冲印药水」 <span class="dim">[512×128]</span> × 各 128 套<br>
+  <b>k_C⁽ⁱ⁾</b>　第 i 头看到的「车衣」内容招牌 <span class="dim">[1×128]</span>；实际参与打分的完整 key = 内容段拼位置段 <span class="dim">[k_C⁽ⁱ⁾ ; k_R] → [1×192]</span><br>
+  <b>v⁽ⁱ⁾</b>　第 i 头能取走的货 <span class="dim">[1×128]</span>
+</div>
+<p>注意与 GQA 的本质区别：GQA 把 K/V 的<strong>头数</strong>从 28 砍到 4，头与头的差异性被合并；MLA 保留全部 128 个头<strong>各自不同</strong>的升维矩阵——被压缩的只是大家共享的底料，头的多样性原封未动。这就是同等缓存量级下 MLA 质量更好的结构性原因。</p>
+
+<h3>吸收技巧：冲印为什么不必发生</h3>
+<p>如果真的每步都把历史几千个 c 冲印成 128 组 K/V，计算就爆了。妙处在一个括号移位：</p>
+
+<div class="formula">分数⁽ⁱ⁾ = q⁽ⁱ⁾ · k_C⁽ⁱ⁾ᵀ = q⁽ⁱ⁾ · ( c · W_UK⁽ⁱ⁾ )ᵀ = ( q⁽ⁱ⁾ · W_UK⁽ⁱ⁾ᵀ ) · cᵀ</div>
+<div class="dims">
+  <b>q⁽ⁱ⁾</b>　当前 token 第 i 头的查询 <span class="dim">[1×128]</span><br>
+  <b>q̃⁽ⁱ⁾ = q⁽ⁱ⁾·W_UK⁽ⁱ⁾ᵀ</b>　把问话预先翻译成「底片语言」 <span class="dim">[1×128]·[128×512] → [1×512]</span>——只对当前 token 做一次，与历史长度无关<br>
+  <b>分数⁽ⁱ⁾</b>　q̃⁽ⁱ⁾ 直接与缓存里每个 c 内积 → 对 t 个历史 token 得 <span class="dim">[1×t]</span>；历史的 c 全程<strong>从未被展开</strong>
+</div>
+<p>V 侧同理（加权求和与线性映射可交换）：先用权重把各 c 加权求和得 <span class="dim">[1×512]</span>，最后对聚合结果做一次 W_UV⁽ⁱ⁾ 得 <span class="dim">[1×128]</span>。于是推理的显存带宽账目上，MLA 表现得像「只有一个 576 维 KV 头的 MQA」，数学表达力上却是 128 头 MHA——两头的好处都拿到。</p>
+
+<h3>c 的物理意义：三个角度</h3>
+<ul>
+  <li><strong>信息论角度：</strong>c 是「这个 token 将来可能被检索的一切」的最小充分摘要。梯度从注意力传回 W_DKV，逼着这 512 维只保留「可被找到（K 职能）+ 可被取走（V 职能）」的内容；x 里永远不会被检索的信息被瓶颈自然挤掉。它不是 x 的通用压缩，是<em>面向被检索用途的定向压缩</em>。</li>
+  <li><strong>线性代数角度：</strong>低秩分解——MHA 的大矩阵 W_K <span class="dim">[7168×16384]</span> 被拆成 W_DKV <span class="dim">[7168×512]</span> · W_UK <span class="dim">[512×16384]</span>，中间卡一个秩 512 的瓶颈。成立前提与 GQA 相同：训练好的 MHA 里 K/V 有效秩远低于名义维度。</li>
+  <li><strong>工程角度：</strong>一张母底片 + 128 套药水 + 「查询者学会直接读底片」（吸收技巧），使缓存条目从 32768 个数变成 576 个数（约 1/57；论文口径较 MHA 削减 93% 以上）。</li>
+</ul>
+
+<h3>为什么位置信息压不进底片（解耦 RoPE）</h3>
+<p>RoPE 是打分时按 token 位置<em>现场</em>旋转的（第二讲图 6）。若位置也走「压缩→还原」，旋转矩阵会插在 W_UK 和 q 之间——它逐位置都不同，没法预先折叠进固定矩阵，吸收技巧即告失效。DeepSeek 的解法是内容与位置分家：c（512 维）只管「我是什么」，k_R（64 维，带旋转、全头共用）只管「我在哪」，打分时两段内积相加。缓存里那 576 个数的精确读法：<strong>512 维内容底片 + 64 维位置戳</strong>。</p>
+
+<h3>容易混淆的两点</h3>
+<div class="callout misc">
+  <div class="ct">易错点</div>
+  <p><b>「Q 侧也压缩了，是不是也省缓存？」</b>——V3 的 Q 确实也做了低秩压缩（先压到 1536 维再升回），但那纯粹省<em>训练时激活显存</em>；q 用完即弃、从不进缓存（第一讲图 3 的不对称），与推理缓存无关。</p>
+  <p><b>「c 是把 K 和 V 分别压缩再拼起来」</b>——不是：K 和 V 共用<em>同一张</em>底片 c，分头走不同药水（W_UK vs W_UV）。这正是「底片」比喻的要点：一份存储，两种冲印。</p>
+</div>
+
+<div class="tbl-scroll">
+<table>
+  <tr><th colspan="2">缓存账本对比（每 token 每层，bf16，V3 维度）</th></tr>
+  <tr><td>假想 MHA：128 头 × 128 维 × K和V</td><td class="num">32768 个数 ≈ 64 KB</td></tr>
+  <tr><td>MLA：c (512) + k_R (64)</td><td class="num">576 个数 ≈ 1.1 KB（≈ 1/57）</td></tr>
+</table>
+</div>
+
+<p class="fin" style="margin-top:24px">关联：<a href="#gqa">GQA 词条</a>（份数轴 vs 维度轴）· 第二讲 2.2 / 图 8 · 第一讲 KV cache 三铁律与「为什么只缓存 K/V」</p>
+
+<hr>
+
+<p class="fin">本手册按提问生长：讲义读到哪里觉得「这里想挖深」，提出来就会长成新词条。现有词条如与最新论文口径出现出入，以词条内链接的原始论文为准。</p>
+
+</div>

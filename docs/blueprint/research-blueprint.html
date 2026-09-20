@@ -1,0 +1,548 @@
+<meta charset="utf-8">
+<title>边听边想研究蓝图</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@500;700;900&family=Noto+Serif+SC:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+  :root {
+    --paper: #F7F9F8; --ink: #1E2A2B; --muted: #5C6B6B; --line: #D5DEDC; --panel: #FFFFFF; --chip: #EDF2F0;
+    --hot: #D95D39; --hot-soft: #F8E3DA; --cool: #2F7DC0; --cool-soft: #DEEAF5;
+    --ok: #3F8E5C; --ok-soft: #DFEEE4; --bad: #C2402F; --bad-soft: #F6DFDB; --gray-soft: #E7ECEA;
+    --sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --serif: "Noto Serif SC", "Songti SC", serif;
+    --mono: "JetBrains Mono", "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #14181B; --ink: #E3E7E6; --muted: #97A5A3; --line: #2C3438; --panel: #1B2125; --chip: #232B2F;
+      --hot: #E8794F; --hot-soft: #3A2620; --cool: #5FA3DC; --cool-soft: #1D2C3A;
+      --ok: #6CB588; --ok-soft: #1E2F26; --bad: #E06A57; --bad-soft: #38211E; --gray-soft: #262E31;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #14181B; --ink: #E3E7E6; --muted: #97A5A3; --line: #2C3438; --panel: #1B2125; --chip: #232B2F;
+    --hot: #E8794F; --hot-soft: #3A2620; --cool: #5FA3DC; --cool-soft: #1D2C3A;
+    --ok: #6CB588; --ok-soft: #1E2F26; --bad: #E06A57; --bad-soft: #38211E; --gray-soft: #262E31;
+  }
+  * { box-sizing: border-box; }
+  body { background: var(--paper); color: var(--ink); font-family: var(--serif); font-size: 16.5px; line-height: 1.95; margin: 0; padding: 0 20px 96px; -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  header.doc { padding: 64px 0 8px; }
+  .eyebrow { font-family: var(--sans); font-size: 12px; font-weight: 700; letter-spacing: .22em; color: var(--muted); text-transform: uppercase; }
+  h1 { font-family: var(--sans); font-weight: 900; font-size: 40px; line-height: 1.25; margin: 10px 0 14px; letter-spacing: .01em; text-wrap: balance; }
+  .lede { color: var(--muted); font-size: 16px; margin: 0 0 28px; max-width: 42em; }
+  nav.toc { border: 1px solid var(--line); border-radius: 10px; padding: 18px 22px; margin: 8px 0 44px; background: var(--panel); font-family: var(--sans); font-size: 14.5px; line-height: 2.1; }
+  nav.toc .toc-t { font-weight: 700; font-size: 13px; letter-spacing: .12em; color: var(--muted); margin-bottom: 4px; }
+  nav.toc a { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--line); }
+  nav.toc a:hover, nav.toc a:focus-visible { border-bottom-color: var(--hot); color: var(--hot); }
+  nav.toc ol { margin: 0; padding-left: 1.4em; }
+  h2 { font-family: var(--sans); font-weight: 900; font-size: 27px; line-height: 1.35; margin: 72px 0 6px; text-wrap: balance; }
+  h2 .chn { display: block; font-size: 12px; font-weight: 700; letter-spacing: .22em; color: var(--hot); margin-bottom: 8px; }
+  h3 { font-family: var(--sans); font-weight: 700; font-size: 19px; margin: 44px 0 4px; line-height: 1.5; text-wrap: balance; }
+  p { margin: 14px 0; }
+  strong { font-weight: 700; }
+  em { font-style: normal; text-emphasis: dot; text-emphasis-position: under right; }
+  code, .tok { font-family: var(--mono); font-size: .85em; background: var(--chip); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px 2px; white-space: nowrap; }
+  .formula { font-family: var(--mono); font-size: 14px; background: var(--chip); border: 1px solid var(--line); border-radius: 8px; padding: 10px 16px; margin: 18px 0 0; overflow-x: auto; white-space: nowrap; text-align: center; }
+  .dims { font-family: var(--sans); font-size: 13.5px; color: var(--muted); background: var(--panel); border: 1px dashed var(--line); border-top: none; border-radius: 0 0 8px 8px; padding: 10px 16px; margin: 0 8px 18px; line-height: 2.05; }
+  .dims b { color: var(--ink); font-family: var(--mono); font-size: 12.5px; }
+  .dims .dim { font-family: var(--mono); font-size: 12px; color: var(--cool); white-space: nowrap; }
+  figure.fig { margin: 30px 0; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 22px 18px 14px; }
+  figure.fig .scroller { overflow-x: auto; }
+  figure.fig svg { display: block; margin: 0 auto; min-width: 620px; max-width: 100%; height: auto; }
+  figcaption { font-family: var(--sans); font-size: 13.5px; color: var(--muted); line-height: 1.8; margin-top: 12px; padding: 0 6px; }
+  figcaption b { color: var(--ink); font-weight: 700; }
+  svg text { font-family: var(--sans); font-size: 12.5px; fill: currentColor; }
+  svg .m { font-family: var(--mono); font-size: 11px; }
+  svg .mut { fill: var(--muted); }
+  svg .sm { font-size: 11.5px; }
+  svg .b { font-weight: 700; }
+  svg .cell-g { fill: var(--gray-soft); stroke: var(--muted); stroke-width: 1; }
+  svg .cell-c { fill: var(--cool-soft); stroke: var(--cool); stroke-width: 1.2; }
+  svg .cell-h { fill: var(--hot-soft); stroke: var(--hot); stroke-width: 1.4; }
+  svg .cell-ok { fill: var(--ok-soft); stroke: var(--ok); stroke-width: 1.2; }
+  svg .cell-empty { fill: none; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+  svg .box { fill: var(--panel); stroke: var(--ink); stroke-width: 1.3; }
+  svg .box-soft { fill: var(--chip); stroke: var(--muted); stroke-width: 1; }
+  svg .box-hot { fill: var(--hot-soft); stroke: var(--hot); stroke-width: 1.5; }
+  svg .box-cool { fill: var(--cool-soft); stroke: var(--cool); stroke-width: 1.2; }
+  svg .box-ok { fill: var(--ok-soft); stroke: var(--ok); stroke-width: 1.2; }
+  svg .wire { stroke: currentColor; stroke-width: 1.3; fill: none; }
+  svg .wire-c { stroke: var(--cool); stroke-width: 1.3; fill: none; }
+  svg .wire-h { stroke: var(--hot); stroke-width: 1.5; fill: none; }
+  svg .wire-ok { stroke: var(--ok); stroke-width: 1.3; fill: none; }
+  svg .wire-dash { stroke-dasharray: 4 4; }
+  svg .t-hot { fill: var(--hot); } svg .t-cool { fill: var(--cool); } svg .t-ok { fill: var(--ok); } svg .t-bad { fill: var(--bad); }
+  svg .lane { stroke: var(--line); stroke-width: 1; }
+  .callout { border: 1px solid var(--line); border-left: 4px solid var(--hot); border-radius: 0 10px 10px 0; background: var(--panel); padding: 14px 20px; margin: 28px 0; font-size: 15.5px; }
+  .callout .ct { font-family: var(--sans); font-weight: 700; font-size: 13px; letter-spacing: .14em; color: var(--hot); margin-bottom: 6px; }
+  .callout.misc { border-left-color: var(--cool); } .callout.misc .ct { color: var(--cool); }
+  .callout p { margin: 8px 0; }
+  .note { border: 1px solid var(--line); border-radius: 10px; background: var(--chip); padding: 12px 18px; margin: 22px 0; font-size: 15px; }
+  table { border-collapse: collapse; width: 100%; margin: 24px 0; font-family: var(--sans); font-size: 14px; line-height: 1.7; font-variant-numeric: tabular-nums; }
+  th, td { border: 1px solid var(--line); padding: 9px 12px; text-align: left; vertical-align: top; }
+  th { background: var(--chip); font-weight: 700; font-size: 13px; }
+  td.num { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+  .tbl-scroll { overflow-x: auto; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 24px 0; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); padding: 14px 16px; }
+  .stat .v { font-family: var(--mono); font-size: 24px; font-weight: 600; color: var(--hot); line-height: 1.2; }
+  .stat .k { font-family: var(--sans); font-size: 12.5px; color: var(--muted); margin-top: 6px; line-height: 1.6; }
+  .st { display: inline-block; font-family: var(--sans); font-size: 12px; font-weight: 700; border-radius: 999px; padding: 1px 10px; border: 1px solid; white-space: nowrap; }
+  .st.ok { color: var(--ok); border-color: var(--ok); background: var(--ok-soft); }
+  .st.part { color: var(--cool); border-color: var(--cool); background: var(--cool-soft); }
+  .st.gap { color: var(--hot); border-color: var(--hot); background: var(--hot-soft); }
+  .phase { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 16px 20px; margin: 18px 0; }
+  .phase .ph { font-family: var(--sans); font-weight: 900; font-size: 17px; margin-bottom: 4px; }
+  .phase .ph span { color: var(--hot); font-size: 12px; letter-spacing: .18em; margin-right: 10px; }
+  .phase ul { margin: 6px 0; }
+  ul, ol { padding-left: 1.6em; }
+  li { margin: 6px 0; }
+  a { color: var(--cool); text-decoration: none; border-bottom: 1px solid var(--line); }
+  a:hover, a:focus-visible { color: var(--hot); border-bottom-color: var(--hot); }
+  hr { border: none; border-top: 1px solid var(--line); margin: 56px 0; }
+  .fin { color: var(--muted); font-family: var(--sans); font-size: 14px; margin-top: 48px; }
+</style>
+
+<div class="wrap">
+
+<header class="doc">
+  <div class="eyebrow">研究蓝图 · 2026-09-20</div>
+  <h1>边听边想研究蓝图</h1>
+  <p class="lede">目标是训练一个像人一样工作的全双工语音模型：<b>边听边想、增量修正、按置信度决定何时开口</b>。本文合并三份材料——09-11 至 09-15 的研究笔记（以 RetroThinker 为起点）、09-15 的补充调研（NTU / StepFun / Mila 的潜思考与开口时机线）、09-20 读到的 StepAudio 3 量产报告——回答两个问题：<b>现有研究已经做到了什么，我们的空白与路径是什么。</b>缩写首次出现处给全称，文末有名词释义与出处总表。</p>
+  <nav class="toc">
+    <div class="toc-t">目录</div>
+    <ol>
+      <li><a href="#s1">目标、核心假设与应用落点</a></li>
+      <li><a href="#s2">现状地图：三条研究线与已达成的成就</a></li>
+      <li><a href="#s3">尚未解决的问题与我们的合成点</a></li>
+      <li><a href="#s4">目标模型的工作方式</a></li>
+      <li><a href="#s5">研究路径：Phase 0–3 与横切工作</a></li>
+      <li><a href="#s6">基座、数据与算力</a></li>
+      <li><a href="#s7">风险与判断</a></li>
+      <li><a href="#s8">名词释义与出处 · 核心文献</a></li>
+    </ol>
+  </nav>
+</header>
+
+<!-- ============ 1 ============ -->
+<h2 id="s1"><span class="chn">第一节</span>目标、核心假设与应用落点</h2>
+
+<p>传统文本大模型的对话逻辑是「收完整条消息 → prefill → 逐 token 生成」。人不是这样：听到前半句时已经在想，再听半句思路被完善或推翻，达到某个把握程度就开口，而不是等对方说完才开始思考。由此定义目标模型的三种能力：</p>
+<ul>
+  <li><strong>边听边想</strong>（think-while-listening，并发推理）：用户说话过程中就形成并持续更新推理状态；</li>
+  <li><strong>增量修正</strong>（incremental revision）：新输入到达后修正已有推理，而不是推倒重来；</li>
+  <li><strong>开口时机</strong>（reply onset）：由对答案的置信度和话权是否可用共同决定何时开始回复，而不是由「用户是否说完」决定。</li>
+</ul>
+<p>两个应用落点共享同一套机理需求，只是权重不同：<strong>具身 / 机器人交互</strong>要求动作可以先于回复启动、打断意味着修改正在执行的计划、端点检测在噪声与多人环境下不可靠；<strong>客服电话</strong>要求业务准确、可审计、并发成本低。前者更依赖动作通道的时机，后者更依赖文本侧的可观测性。研究项目以机制为核心，两个应用各留一个迁移实验。</p>
+
+<div class="callout misc">
+  <div class="ct">为什么现在做</div>
+  <p>当前 GPT / Gemini 语音模式「快」的来源是语义级端点检测、流式合成，以及在语音模式下基本不做深度推理。「快」与「能推理」是两个分开的模式：RetroThinker 的数据显示，小学数学题一加推理链，延迟就到 4–10 秒。StepAudio 3 把「边说边想」做到了量产，但报告自己承认实时模式仍比深思模式低 2.6 分、且「何时该想」的路由只有 59.5% 命中。<b>缝隙确切存在，并且刚刚被最强的量产系统用数字标了出来。</b></p>
+</div>
+
+<!-- ============ 2 ============ -->
+<h2 id="s2"><span class="chn">第二节</span>现状地图：三条研究线与已达成的成就</h2>
+
+<p>本文所说的三条研究线：<strong>① 显式修正线</strong>（UT Austin / Meta：在文本流里写推理链并前向自修正）；<strong>② 潜思考与时机线</strong>（NTU / StepFun / Mila：思考放进听的窗口、零延迟，开口时机单独训练；StepAudio 3 是这条线的量产终点）；<strong>③ 决策与架构旁支</strong>（多家：何时想、想多深的策略，以及循环推理架构）。图 1 最上面一行「全双工基座」是这些线赖以运行的底座，不计入三条线。</p>
+
+<figure class="fig">
+  <div class="scroller">
+  <svg viewBox="0 0 900 340" role="img" aria-label="2024 到 2026 年边听边想相关研究的时间轴，分四条泳道：全双工基座、显式修正线、潜思考与开口时机线、决策策略与架构旁支">
+    <defs><marker id="r1" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="currentColor"/></marker></defs>
+    <line x1="110" y1="26" x2="870" y2="26" class="wire" marker-end="url(#r1)"/>
+    <text x="110" y="16" class="m mut">2024-09</text>
+    <text x="203" y="16" class="m mut">2024-12</text>
+    <text x="513" y="16" text-anchor="middle" class="m mut">2025-10</text>
+    <text x="668" y="16" text-anchor="middle" class="m mut">2026-03</text>
+    <text x="854" y="16" text-anchor="end" class="m mut">2026-09</text>
+    <line x1="110" y1="22" x2="110" y2="30" class="wire"/><line x1="513" y1="22" x2="513" y2="30" class="wire"/><line x1="668" y1="22" x2="668" y2="30" class="wire"/><line x1="854" y1="22" x2="854" y2="30" class="wire"/>
+
+    <text x="24" y="62" class="sm b mut">全双工基座</text>
+    <text x="24" y="78" class="m mut">参照行，非研究线</text>
+    <line x1="110" y1="66" x2="870" y2="66" class="lane" stroke-dasharray="4 4"/>
+    <circle cx="110" cy="66" r="6" class="cell-g"/><text x="110" y="88" text-anchor="middle" class="sm">Moshi</text>
+    <circle cx="606" cy="66" r="6" class="cell-g"/><text x="606" y="50" text-anchor="middle" class="sm">PersonaPlex</text>
+    <circle cx="730" cy="66" r="6" class="cell-g"/><text x="730" y="88" text-anchor="middle" class="sm">DuplexSLA</text>
+    <circle cx="761" cy="66" r="6" class="cell-g"/><text x="775" y="50" text-anchor="middle" class="sm">BayLing-Duplex</text>
+
+    <text x="24" y="116" class="m b t-hot">▼ 三条研究线</text>
+    <text x="24" y="140" class="sm b">① 显式修正线</text>
+    <text x="24" y="156" class="m mut">UT Austin / Meta</text>
+    <line x1="110" y1="136" x2="870" y2="136" class="lane"/>
+    <circle cx="513" cy="136" r="7" class="cell-c"/><text x="513" y="158" text-anchor="middle" class="sm">边听边想 ζ 阈值</text>
+    <circle cx="854" cy="136" r="7" class="cell-c"/><text x="840" y="120" text-anchor="middle" class="sm">RetroThinker</text>
+
+    <text x="24" y="210" class="sm b">② 潜思考 + 时机线</text>
+    <text x="24" y="226" class="m mut">NTU / StepFun / Mila</text>
+    <line x1="110" y1="206" x2="870" y2="206" class="lane"/>
+    <circle cx="513" cy="206" r="7" class="cell-h"/><text x="513" y="190" text-anchor="middle" class="sm">CT-SDLM · MPS 双脑</text>
+    <circle cx="668" cy="206" r="7" class="cell-h"/><text x="668" y="228" text-anchor="middle" class="sm">FLAIR 潜思考</text>
+    <circle cx="792" cy="206" r="7" class="cell-h"/><text x="792" y="190" text-anchor="middle" class="sm">DuplexPO</text>
+    <circle cx="854" cy="206" r="8" class="box-hot"/><text x="854" y="228" text-anchor="middle" class="sm b t-hot">StepAudio 3</text>
+
+    <text x="24" y="280" class="sm b">③ 决策与架构旁支</text>
+    <line x1="110" y1="276" x2="870" y2="276" class="lane"/>
+    <circle cx="203" cy="276" r="6" class="cell-g"/><text x="203" y="298" text-anchor="middle" class="sm">COCONUT</text>
+    <circle cx="513" cy="276" r="6" class="cell-g"/><text x="513" y="298" text-anchor="middle" class="sm">Ouro 循环 LM</text>
+    <circle cx="730" cy="276" r="6" class="cell-g"/><text x="722" y="260" text-anchor="end" class="sm">wait/think/answer · SxS</text>
+    <circle cx="761" cy="276" r="6" class="cell-g"/><text x="761" y="298" text-anchor="middle" class="sm">AdaSR</text>
+    <circle cx="792" cy="276" r="6" class="cell-g"/><text x="800" y="260" text-anchor="middle" class="sm">Latent-IM</text>
+    <circle cx="854" cy="276" r="6" class="cell-g"/><text x="854" y="298" text-anchor="middle" class="sm">RLT</text>
+    <text x="450" y="330" text-anchor="middle" class="sm mut">最上一行是基座参照，不计入三条线；橙 = 与本项目最直接相关；线①②在 2025-10 同时起步，2026-09 分别到达 RetroThinker（研究）与 StepAudio 3（量产）</text>
+  </svg>
+  </div>
+  <figcaption><b>图 1 · 三条研究线的时间轴。</b>三条线是下面三行：①显式修正线在 Moshi 文本流里写推理并前向自修正；②潜思考与时机线把推理放进听的窗口、零延迟，并用强化学习单独训练开口时机，StepAudio 3 是它的量产终点；③决策与架构旁支提供「何时想 / 想多深」的策略与循环架构。最上一行「全双工基座」不是研究线，只是标出各线建在哪个底座上。三者尚未在一个系统里合流。</figcaption>
+</figure>
+
+<h3>2.1 线①·显式修正线：UT Austin / Meta FAIR</h3>
+<p><a href="https://arxiv.org/abs/2510.07497">Can Speech LLMs Think while Listening?</a>（ICLR 2026）在 Moshi 的文本独白流中生成文本推理链，并定义 <strong>问题完整度 ζ</strong>（Question Completeness：用部分问题预测答案的 KL 信息量占比）来决定何时开始推理；LengthDPO 把延迟压低 70%。<a href="https://arxiv.org/abs/2609.11864">RetroThinker</a>（2026-09）在此基础上加入<strong>前向自修正</strong>：推理链切成步，每步后跟 <code>[✔]</code>/<code>[✘]</code>，判错时直接写出修正步继续，不回滚。三阶段后训练（规则扰动 → 采样对齐 → LengthDPO）中，采样对齐是准确率提升的主要来源。</p>
+<p>关键数字：最佳配置比标准推理在相近延迟下准确率 <b>+11 个百分点</b>，比不做长度优化延迟 <b>−30%</b>；但绝对准确率仅约 35%，延迟 4–10 秒；修正中 23% 纠正自身逻辑错误、32% 基于新听到的信息、<b>42% 是冗余修正</b>；把验证换成外部 oracle 只从 35% 升到 42%——<b>瓶颈在「改对」，不在「发现错」</b>。</p>
+
+<h3>2.2 线②·潜思考与开口时机线：NTU / StepFun / Mila</h3>
+<p>同一团队十个月内三连发。<a href="https://arxiv.org/abs/2510.05150">CT-SDLM</a>（Chronological Thinking，时序思考）在用户说话期间用结构化思考节点（实体 / 意图 / 动作 / 知识 / 逻辑）替代静音占位符，节点尽量靠后放置、放不下就截断，<b>零附加延迟</b>；任务型对话 SpokenWOZ 评分 +8.75%。<a href="https://arxiv.org/abs/2603.17837">FLAIR</a>（Full-duplex LAtent and Internal Reasoning，全双工潜内在推理，ICML 2026）把节点换成<strong>潜向量</strong>：每一帧把上一步输出分布在词表 embedding 上的加权平均回灌为下一步输入——</p>
+<div class="formula" style="margin-bottom:0">Z_t = softmax(y_t) · E　　H_in,t = X_t + (1−G_t)·Z_{t−1} + G_t·H_txt,t</div>
+<div class="dims">
+  <b>y_t</b>　第 t 帧的文本 logits <span class="dim">[1×V]</span>，V ≈ 词表大小；<b>E</b>　词表 embedding 矩阵 <span class="dim">[V×d]</span><br>
+  <b>Z_t</b>　第 t 帧的「潜思考」，落在 embedding 空间内 <span class="dim">[1×d]</span>，不解码、不出声<br>
+  <b>G_t</b>　时机头：0 = 听（回灌 Z），1 = 说（喂真实文本 embedding）；<b>X_t</b>　用户语音编码 <span class="dim">[1×d]</span>
+</div>
+<p>训练用 ELBO：一个看完整段对话的非因果专家给每帧潜向量一个后验目标，因果模型用 KL 逼近——<b>不需要任何思考标注</b>。结果 MMSU +6 分、打断成功率 100%、延迟不变；代价是 620K 小时合成数据，代码未公开。<a href="https://arxiv.org/abs/2607.07148">DuplexPO</a>（2026-07）再把「何时说」从「说什么」中解耦出来单独用强化学习训练：在人类对话的动态关键窗口内采样，用因子化奖励 FCDR（开口时机 / 附和 / 让位 / 正则）做 GRPO，<b>0.24 秒轮转延迟、100% 让位率，智力不降反升</b>。旁支 <a href="https://arxiv.org/abs/2510.09592">Mind-paced Speaking</a>（MPS）提出双脑：Formulation 出思考、Articulation 边说，Speak-First 模式零延迟且几乎不掉点（92.8 vs 93.0）。</p>
+
+<h3>2.3 线②的量产终点：StepAudio 3 Realtime</h3>
+<p><a href="https://www.alphaxiv.org/abs/2609.14005">StepAudio 3 Realtime</a>（2026-09）是上述双脑思路的量产版：MoE 196B 总参 / 11B 激活，音频编码器直接借用 Qwen3-Omni 的 AuT（Audio Transformer）；全双工用 320 毫秒块 + 交织的交互状态 token + 话语完整度预测；Think-While-Speaking 是同一模型两路并发调用，默认 Speak-First；Adaptive Thinking 按轮决定是否思考；MTP3（三头多 token 预测）给<em>私有思考流</em>做宽松接受的投机解码，语音流保持严格验证，1.49–2.05× 加速；Voice Agent 在直答 / 轻量工具 / 异步后台任务三路间路由。</p>
+
+<div class="stats">
+  <div class="stat"><div class="v">98.9</div><div class="k">StepAudio 3 全双工基准总分（轮转 100 / 打断 99 / 附和 98）</div></div>
+  <div class="stat"><div class="v">70.4 vs 73.0</div><div class="k">StepAudio 3 实时模式 vs 深思模式——Speak-First 仍付 2.6 分代价</div></div>
+  <div class="stat"><div class="v">59.5%</div><div class="k">Adaptive Thinking 在推理类任务上选择思考的比例——路由不准</div></div>
+  <div class="stat"><div class="v">+11 pt / −30%</div><div class="k">RetroThinker 相近延迟下的准确率增益 / 延迟降幅</div></div>
+  <div class="stat"><div class="v">0.24 s</div><div class="k">DuplexPO 轮转延迟，让位率 100%，智力不降</div></div>
+  <div class="stat"><div class="v">10 万 &gt; 200 万</div><div class="k">StepAudio 3 消融：精选样本胜随机样本，MMSU 78.8 → 89.7</div></div>
+</div>
+
+<h3>2.4 线③·决策与架构旁支</h3>
+<p>这条线不做完整的语音对话系统，而是分别回答两个子问题。<strong>何时想、想多少</strong>：UPenn 的 <a href="https://arxiv.org/abs/2605.27190">wait / think / answer 控制器</a>在 0.5 秒网格上学三动作策略（SFT + DAPO，六项奖励）；<a href="https://arxiv.org/abs/2605.03314">SxS</a> 把 think / speak 做成单流里的可学习披露决策并提出「沉默税」；<a href="https://arxiv.org/abs/2606.14694">AdaSR</a> 用分层优势的强化学习把最后深思阶段的 token 从 1866 压到 160；<a href="https://arxiv.org/abs/2607.26928">Latent-IM</a> 证明冻结底座的残差流里可以直接读出对话动作与话权信号（AUROC 0.95）并用激活导向实现。<strong>想得更深而不占时间轴</strong>：<a href="https://arxiv.org/abs/2412.06769">COCONUT</a> 把隐状态直接回灌，<a href="https://arxiv.org/abs/2510.25741">Ouro</a> 在预训练阶段引入循环与退出门，<a href="https://yifanzhang-pro.github.io/recurrent-looped-tranformer/">Recurrent Looped Transformer</a> 主张无界时间深度；经验规律是循环两次左右收益最大。这条线全部在文本域，<b>尚未有任何工作把它接进全双工语音</b>。</p>
+
+<h3>2.5 成就清单</h3>
+<div class="tbl-scroll">
+<table>
+  <tr><th>能力</th><th>代表工作</th><th>做到了什么</th><th>成熟度</th></tr>
+  <tr><td>听时开始推理</td><td>ζ 阈值（Meta）、CT-SDLM、FLAIR</td><td>显式与潜两种形态均可零延迟起步；FLAIR 无需标注</td><td><span class="st ok">已实现</span></td></tr>
+  <tr><td>说时继续推理</td><td>MPS 双脑、StepAudio 3</td><td>Speak-First 量产可用，掉点约 0.2–2.6 分</td><td><span class="st ok">量产</span></td></tr>
+  <tr><td>前向自修正</td><td>RetroThinker</td><td>显式 [✘] 修正，采样对齐有效；42% 冗余、改对是瓶颈</td><td><span class="st part">显式已有 · 潜空白</span></td></tr>
+  <tr><td>开口时机</td><td>FLAIR 时机头、DuplexPO、wait/think/answer 控制器</td><td>可独立训练且不损智力；均为模仿人类时序或结果奖励，未与置信度挂钩</td><td><span class="st part">部分</span></td></tr>
+  <tr><td>何时想 / 想多少</td><td>Adaptive Thinking、AdaSR、SxS</td><td>可学；量产路由命中率仅 59.5%</td><td><span class="st part">部分</span></td></tr>
+  <tr><td>帧内深度循环</td><td>COCONUT、Ouro、Recurrent Looped Transformer</td><td>文本域成立，经验上循环两次收益最大；<b>未进入全双工语音</b></td><td><span class="st gap">空白</span></td></tr>
+  <tr><td>潜思考可观测</td><td>Latent-IM 探针、LWS 可见写通道</td><td>残差流可读出对话动作与话权信号（AUROC 0.95）；未用于监控潜思考</td><td><span class="st gap">空白</span></td></tr>
+  <tr><td>评测</td><td>Full-Duplex-Bench v1–v3、DuplexSLA-Bench、τ-Voice</td><td>覆盖轮转 / 打断 / 工具；<b>无「中途信息注入后的修正」基准，无中文电话域基准</b></td><td><span class="st gap">空白</span></td></tr>
+</table>
+</div>
+
+<!-- ============ 3 ============ -->
+<h2 id="s3"><span class="chn">第三节</span>尚未解决的问题与我们的合成点</h2>
+
+<p>把三条线摆在一起，未解决的问题恰好构成一个闭环：</p>
+<ol>
+  <li><strong>时间 × 深度的二维潜推理没有人做。</strong>FLAIR 每帧一次前向、深度固定；循环 Transformer 每步多绕几圈、但只在文本域。全双工的硬约束是实时率 RTF &lt; 1（每帧计算必须在帧长内完成），所以循环深度必须随输入节奏自适应——用户停顿时多想几圈，语速快时浅想。</li>
+  <li><strong>修正在潜空间的表达与监督。</strong>RetroThinker 不能回滚，是因为文本流与音频帧时钟同步；潜状态每帧更新，修正就是状态更新本身——42% 冗余修正在潜空间不存在，但「改对」瓶颈转化为「潜状态是否正确更新」，需要新的度量。</li>
+  <li><strong>开口门 = 置信度 × 话权，两个因子。</strong>停机门回答「算够了没」，开口还要回答「现在能说吗」：用户仍在说时置信度再高也不该开口。现有工作只做了其中一个因子。</li>
+  <li><strong>保留多少显式文本作为训练与调试的抓手。</strong>这是关键设计决策：显式段给步级监督和可审计性，潜段给零延迟和修正自由度。</li>
+</ol>
+
+<figure class="fig">
+  <div class="scroller">
+  <svg viewBox="0 0 880 380" role="img" aria-label="目标模型由五个部件合成：听时潜思考已由 FLAIR 实现，帧内深度循环与预算停机为空白，自验证修正显式已有而潜空间空白，开口门部分实现，可观测 readout 为空白">
+    <defs><marker id="r2" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="currentColor"/></marker></defs>
+    <rect x="290" y="140" width="300" height="100" rx="12" class="box" stroke="var(--hot)" stroke-width="2"/>
+    <text x="440" y="178" text-anchor="middle" class="b">目标模型</text>
+    <text x="440" y="200" text-anchor="middle" class="sm mut">边听边想 · 增量修正 · 按置信度开口</text>
+    <text x="440" y="220" text-anchor="middle" class="sm mut">全双工语音，实时率 &lt; 1</text>
+
+    <rect x="24" y="40" width="230" height="68" rx="10" class="box-ok"/>
+    <text x="139" y="64" text-anchor="middle" class="sm b">① 听时潜思考</text>
+    <text x="139" y="84" text-anchor="middle" class="sm">FLAIR 已实现：逐帧回灌，零延迟</text>
+    <text x="139" y="100" text-anchor="middle" class="m t-ok">已有</text>
+    <line x1="254" y1="80" x2="288" y2="150" class="wire-ok" marker-end="url(#r2)"/>
+
+    <rect x="626" y="40" width="230" height="68" rx="10" class="box-hot"/>
+    <text x="741" y="64" text-anchor="middle" class="sm b">② 帧内深度循环 + 预算停机</text>
+    <text x="741" y="84" text-anchor="middle" class="sm">循环 Transformer 只在文本域</text>
+    <text x="741" y="100" text-anchor="middle" class="m t-hot">空白</text>
+    <line x1="626" y1="80" x2="592" y2="150" class="wire-h" marker-end="url(#r2)"/>
+
+    <rect x="24" y="272" width="230" height="68" rx="10" class="box-cool"/>
+    <text x="139" y="296" text-anchor="middle" class="sm b">③ 自验证与修正</text>
+    <text x="139" y="316" text-anchor="middle" class="sm">RetroThinker 显式已有；潜空间未做</text>
+    <text x="139" y="332" text-anchor="middle" class="m t-cool">部分</text>
+    <line x1="254" y1="300" x2="288" y2="230" class="wire-c" marker-end="url(#r2)"/>
+
+    <rect x="626" y="272" width="230" height="68" rx="10" class="box-cool"/>
+    <text x="741" y="296" text-anchor="middle" class="sm b">④ 开口门：置信度 × 话权</text>
+    <text x="741" y="316" text-anchor="middle" class="sm">FLAIR 时机头 / DuplexPO 只有时序因子</text>
+    <text x="741" y="332" text-anchor="middle" class="m t-cool">部分</text>
+    <line x1="626" y1="300" x2="592" y2="230" class="wire-c" marker-end="url(#r2)"/>
+
+    <rect x="330" y="300" width="220" height="50" rx="10" class="box-hot"/>
+    <text x="440" y="321" text-anchor="middle" class="sm b">⑤ 可观测 readout</text>
+    <text x="440" y="339" text-anchor="middle" class="sm">显式文本保留量 · 潜思考探针</text>
+    <line x1="440" y1="298" x2="440" y2="248" class="wire-h" marker-end="url(#r2)"/>
+
+    <rect x="330" y="40" width="220" height="50" rx="10" class="box-soft"/>
+    <text x="440" y="61" text-anchor="middle" class="sm b">量产参照：StepAudio 3</text>
+    <text x="440" y="79" text-anchor="middle" class="sm mut">说时想已量产；听时想、何时想留白</text>
+    <line x1="440" y1="92" x2="440" y2="134" class="wire wire-dash" marker-end="url(#r2)"/>
+    <text x="440" y="368" text-anchor="middle" class="sm mut">绿 = 已有可直接复用　蓝 = 部分实现需扩展　橙 = 空白即本项目的贡献点</text>
+  </svg>
+  </div>
+  <figcaption><b>图 2 · 合成点。</b>五个部件里，①可以直接复用 FLAIR 的机制与训练目标；③④已有一半；②⑤是真正的空白。本项目的定位不是重做任何一个部件，而是把它们放进同一个模型，并把空白补上。</figcaption>
+</figure>
+
+<div class="tbl-scroll">
+<table>
+  <tr><th>混合方案要点（09-15 笔记 §3.4）</th><th>FLAIR 是否已做</th><th>判断</th></tr>
+  <tr><td>保留多流结构</td><td>是：流式编码器 + LLM 只出文本/潜向量 + 独立语音解码器</td><td><span class="st ok">重叠</span></td></tr>
+  <tr><td>长推理链 → 每帧更新的隐式状态</td><td>是，这就是 FLAIR 的核心</td><td><span class="st ok">完全重叠</span></td></tr>
+  <tr><td>帧内循环 k 次</td><td>否：每帧一次前向</td><td><span class="st gap">空白</span></td></tr>
+  <tr><td>保留短显式文本写验证与答案</td><td>一半：回复段显式，无验证段、无修正</td><td><span class="st part">半空白</span></td></tr>
+  <tr><td>课程式内化（显式 → 潜）</td><td>否：用全局专家的后验做潜标签（ELBO）</td><td><span class="st part">提供了更好的工具</span></td></tr>
+  <tr><td>循环次数 DPO / 听时多循环</td><td>否</td><td><span class="st gap">空白</span></td></tr>
+</table>
+</div>
+
+<!-- ============ 4 ============ -->
+<h2 id="s4"><span class="chn">第四节</span>目标模型的工作方式</h2>
+
+<p>把上述合成写成一帧的工作流。每个音频帧（80–320 毫秒，随基座而定）到达时：</p>
+
+<figure class="fig">
+  <div class="scroller">
+  <svg viewBox="0 0 900 350" role="img" aria-label="目标模型的单帧工作流：用户音频帧编码后更新潜状态，在帧预算内做 k 次内循环并由停机门决定深度，读出置信度与话权两个信号，经开口门决定说或继续听；显式验证段作为可观测 readout">
+    <defs><marker id="r3" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="currentColor"/></marker></defs>
+    <text x="24" y="40" class="sm mut">用户音频帧流</text>
+    <g>
+      <rect x="24" y="52" width="30" height="26" rx="4" class="cell-c"/><rect x="58" y="52" width="30" height="26" rx="4" class="cell-c"/><rect x="92" y="52" width="30" height="26" rx="4" class="cell-c"/><rect x="126" y="52" width="30" height="26" rx="4" class="cell-h"/>
+      <text x="141" y="98" text-anchor="middle" class="m t-hot">第 t 帧</text>
+    </g>
+    <line x1="156" y1="65" x2="196" y2="65" class="wire" marker-end="url(#r3)"/>
+    <rect x="200" y="46" width="110" height="38" rx="8" class="box"/>
+    <text x="255" y="70" text-anchor="middle" class="sm">流式编码器</text>
+    <line x1="310" y1="65" x2="350" y2="65" class="wire" marker-end="url(#r3)"/>
+
+    <rect x="354" y="34" width="240" height="118" rx="10" class="box" stroke="var(--hot)" stroke-width="1.8"/>
+    <text x="474" y="58" text-anchor="middle" class="sm b">潜状态更新 h_t</text>
+    <text x="474" y="78" text-anchor="middle" class="m mut">FLAIR 式回灌 Z_{t−1} + 新帧</text>
+    <rect x="374" y="90" width="200" height="48" rx="8" class="box-hot"/>
+    <text x="474" y="110" text-anchor="middle" class="sm">内循环 × k（停机门）</text>
+    <text x="474" y="128" text-anchor="middle" class="m mut">帧预算内：停顿多绕，语速快少绕</text>
+    <path d="M 574 100 C 600 90 600 130 574 126" class="wire-h" fill="none" marker-end="url(#r3)"/>
+
+    <line x1="474" y1="152" x2="474" y2="186" class="wire" marker-end="url(#r3)"/>
+    <rect x="354" y="190" width="112" height="40" rx="8" class="box-cool"/>
+    <text x="410" y="209" text-anchor="middle" class="sm">置信度 c_t</text>
+    <text x="410" y="224" text-anchor="middle" class="m mut">答案分布的熵</text>
+    <rect x="482" y="190" width="112" height="40" rx="8" class="box-cool"/>
+    <text x="538" y="209" text-anchor="middle" class="sm">话权 f_t</text>
+    <text x="538" y="224" text-anchor="middle" class="m mut">用户是否让出发言</text>
+    <line x1="410" y1="230" x2="450" y2="262" class="wire-c" marker-end="url(#r3)"/>
+    <line x1="538" y1="230" x2="498" y2="262" class="wire-c" marker-end="url(#r3)"/>
+    <rect x="404" y="266" width="140" height="40" rx="20" class="box-hot"/>
+    <text x="474" y="291" text-anchor="middle" class="sm b">开口门 σ(a·c + b·f − θ)</text>
+
+    <line x1="544" y1="286" x2="640" y2="286" class="wire-h" marker-end="url(#r3)"/>
+    <rect x="644" y="266" width="120" height="40" rx="8" class="box"/>
+    <text x="704" y="291" text-anchor="middle" class="sm">说：Articulation</text>
+    <text x="704" y="326" text-anchor="middle" class="m mut">边说边继续想（MPS）</text>
+    <path d="M 404 286 C 300 286 260 200 300 120 C 320 84 340 76 350 70" class="wire wire-dash" fill="none" marker-end="url(#r3)"/>
+    <text x="238" y="200" text-anchor="middle" class="sm mut">不说：进下一帧</text>
+
+    <rect x="644" y="46" width="230" height="86" rx="10" class="box-soft"/>
+    <text x="759" y="70" text-anchor="middle" class="sm b">可观测 readout</text>
+    <text x="759" y="90" text-anchor="middle" class="m mut">短显式段：验证 [✔]/[✘] + 答案</text>
+    <text x="759" y="108" text-anchor="middle" class="m mut">探针：潜状态更新量 / 对话动作</text>
+    <line x1="594" y1="70" x2="640" y2="70" class="wire wire-dash" marker-end="url(#r3)"/>
+    <text x="24" y="340" class="sm mut">硬约束：本帧全部计算（更新 + k 次循环 + 门）必须在帧长内完成，否则声音断流 —— k 的上限由 Phase 2 的免费实验实测给出</text>
+  </svg>
+  </div>
+  <figcaption><b>图 3 · 目标模型的一帧。</b>橙色是本项目新增的部分（帧内循环与两因子开口门），蓝色与灰色复用现有工作。修正不需要单独机制：新帧到达后潜状态被更新，就是修正本身。</figcaption>
+</figure>
+
+<div class="formula" style="margin-bottom:0">speak_t = σ( a · c_t + b · f_t − θ )</div>
+<div class="dims">
+  <b>c_t</b>　内部因子：对答案的置信度，可取最终答案分布的负熵或 FLAIR 时机头输出 <span class="dim">标量 ∈ [0,1]</span><br>
+  <b>f_t</b>　外部因子：话权可用性，用户是否已让出发言（Latent-IM 证明可从残差流读出，AUROC 0.95）<span class="dim">标量 ∈ [0,1]</span><br>
+  <b>a, b, θ</b>　可学习权重与阈值；<b>speak_t</b>　本帧开口概率 <span class="dim">标量</span>。停机门与开口门共用 c_t，即「算够了」与「可以说了」由同一置信度信号驱动
+</div>
+
+<!-- ============ 5 ============ -->
+<h2 id="s5"><span class="chn">第五节</span>研究路径：Phase 0–3 与横切工作</h2>
+
+<figure class="fig">
+  <div class="scroller">
+  <svg viewBox="0 0 900 300" role="img" aria-label="研究路线图：Phase 0 复现与放置策略对照，Phase 1 两因子开口门，Phase 2 潜化与帧内循环，Phase 3 中途信息注入与修正度量；评测集、数据管线与可观测性为贯穿始终的横切工作">
+    <defs><marker id="r4" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="currentColor"/></marker></defs>
+    <line x1="40" y1="26" x2="870" y2="26" class="wire" marker-end="url(#r4)"/>
+    <text x="856" y="16" text-anchor="end" class="sm mut">时间 →</text>
+    <rect x="40" y="44" width="200" height="46" rx="8" class="box-cool"/>
+    <text x="140" y="63" text-anchor="middle" class="sm b">Phase 0 · 复现与放置对照</text>
+    <text x="140" y="81" text-anchor="middle" class="m mut">单卡 · 4–6 周</text>
+    <rect x="220" y="104" width="200" height="46" rx="8" class="box-cool"/>
+    <text x="320" y="123" text-anchor="middle" class="sm b">Phase 1 · 两因子开口门</text>
+    <text x="320" y="141" text-anchor="middle" class="m mut">对比 ζ / 时机头 / RL</text>
+    <rect x="400" y="164" width="220" height="46" rx="8" class="box-hot"/>
+    <text x="510" y="183" text-anchor="middle" class="sm b">Phase 2 · 潜化 + 帧内循环</text>
+    <text x="510" y="201" text-anchor="middle" class="m mut">专家后验监督 · 免费循环实验 → 学习停机</text>
+    <rect x="600" y="224" width="220" height="46" rx="8" class="box-hot"/>
+    <text x="710" y="243" text-anchor="middle" class="sm b">Phase 3 · 修正动力学</text>
+    <text x="710" y="261" text-anchor="middle" class="m mut">中途信息注入基准 · 状态更新量探针</text>
+    <line x1="240" y1="67" x2="262" y2="104" class="wire" marker-end="url(#r4)"/>
+    <line x1="420" y1="127" x2="442" y2="164" class="wire" marker-end="url(#r4)"/>
+    <line x1="620" y1="187" x2="642" y2="224" class="wire" marker-end="url(#r4)"/>
+    <rect x="40" y="282" width="780" height="1" fill="none"/>
+    <rect x="40" y="280" width="830" height="1" fill="var(--line)"/>
+    <text x="40" y="298" class="sm t-ok">横切：评测集（含中文电话域） · 双通道对齐数据管线 · 可观测 readout —— 从 Phase 0 第一天开始建</text>
+    <text x="840" y="63" text-anchor="end" class="m mut">产出：三种放置策略的 Pareto</text>
+    <text x="840" y="123" text-anchor="end" class="m mut">产出：门 vs 阈值的 Pareto + 让位率</text>
+    <text x="840" y="183" text-anchor="end" class="m mut">产出：k 上限 · 深度—延迟曲线</text>
+  </svg>
+  </div>
+  <figcaption><b>图 4 · 路线图。</b>蓝色阶段主要复用与对照，橙色阶段进入空白区。每个阶段都有独立可发表的产出，不依赖后续阶段成功。</figcaption>
+</figure>
+
+<div class="phase">
+  <div class="ph"><span>PHASE 0</span>复现与放置策略对照（单卡，4–6 周）</div>
+  <ul>
+    <li><b>做什么</b>：在 PersonaPlex 上用 LoRA 复现 RetroThinker 三阶段；同时自实现两个对照——CT 式「零延迟放置」（思考只放听窗内、用户结束即截断、剩余转 Speak-First）与 FLAIR 式潜回灌基线（把静音帧输入换成 softmax-embedding 回灌，训一个 BERT 级非因果专家给后验）。</li>
+    <li><b>评测管线</b>：Whisper 转写 + LLM judge + VAD 测延迟；纳入 DuplexSLA-Bench 的 pause / interrupt 子集（PersonaPlex 的 pause 弱点作为显式跟踪项）。</li>
+    <li><b>产出</b>：显式不截断 / 显式截断 / 潜继续三种放置策略的 accuracy–latency Pareto 对照，并以 StepAudio 3 的「实时 vs 深思 2.6 分」作为外部参照口径。</li>
+    <li><b>成功判据</b>：潜继续或显式截断在 ≤1 秒延迟下不劣于显式不截断的准确率。</li>
+  </ul>
+</div>
+
+<div class="phase">
+  <div class="ph"><span>PHASE 1</span>两因子开口门</div>
+  <ul>
+    <li><b>做什么</b>：实现 speak = σ(a·c + b·f − θ)；三种训练方式对比——ζ 阈值（Meta）、FLAIR 式 SFT 时机头、DuplexPO 式关键窗口 RL（用 FCDR 做外部因子奖励，置信度做内部因子）。</li>
+    <li><b>指标</b>：accuracy–latency Pareto + 语音打断率（VIR）/ 让位率 / 开口时刻误差（onset MAE）。</li>
+    <li><b>产出</b>：门 vs 阈值的对照；置信度信号的最优来源（答案熵 vs 时机头）。</li>
+  </ul>
+</div>
+
+<div class="phase">
+  <div class="ph"><span>PHASE 2</span>潜化与帧内循环</div>
+  <ul>
+    <li><b>潜段监督</b>：用 FLAIR 的全局专家后验监督听阶段的潜状态，而不是 COCONUT 式课程——这直接回应「步级监督消失」的顾虑；RetroThinker 的采样对齐只用于显式验证段。<b>两种监督各管一段</b>。</li>
+    <li><b>免费实验先行</b>：Training-Free Looped Transformers 证明冻结模型循环中段 block 不训练也有收益。先在听的帧上试 k = 2、3，实测单 H100 上每帧耗时——<b>帧预算内 k 的上限这一个数字决定整条线是否可行</b>。</li>
+    <li><b>再上学习停机</b>：Ouro / Mixture-of-Recursions 式退出门；把 RetroThinker 的 LengthDPO 换成循环次数 DPO 或 AdaSR 式延迟感知奖励；听时多循环、说时少循环。</li>
+    <li><b>产出</b>：k 上限；思考深度—延迟曲线；潜 + 短显式验证段的准确率。</li>
+  </ul>
+</div>
+
+<div class="phase">
+  <div class="ph"><span>PHASE 3</span>修正动力学</div>
+  <ul>
+    <li><b>基准</b>：自建「中途信息注入」测试集——推理进行中注入新信息或反向信息（对应 RetroThinker 中 32% 的新信息修正），目前没有公开基准。</li>
+    <li><b>度量</b>：潜状态更新量探针（Latent-IM 的读出方式）与专家后验的距离；修正成功率 / 冗余率 / 修正延迟；对比显式 [✘] 与潜更新。</li>
+    <li><b>产出</b>：修正是否在潜空间「原生」发生的实证；一个可公开的修正基准。</li>
+  </ul>
+</div>
+
+<div class="callout">
+  <div class="ct">横切工作 —— 从第一天开始</div>
+  <p><b>评测集</b>：三类——DuplexSLA-Bench（停顿 / 打断 / 附和 / 工具）、Full-Duplex-Bench v3（不流利条件下的工具调用）、自建中文电话域集（来自客服系统的线上 case 库）。<b>数据管线</b>：双声道 wav + 带时间戳转写 + manifest 的时间对齐管线，工程量通常大于训练本身。<b>可观测性</b>：借 LWS 的可见写通道思路，用实验回答「保留多少显式文本」。</p>
+</div>
+
+<!-- ============ 6 ============ -->
+<h2 id="s6"><span class="chn">第六节</span>基座、数据与算力</h2>
+
+<h3>6.1 候选基座</h3>
+<div class="tbl-scroll">
+<table>
+  <tr><th>模型</th><th>骨干 / 时间粒度</th><th>开放程度</th><th>用途判断</th></tr>
+  <tr><td><a href="https://arxiv.org/abs/2410.00037">Moshi</a></td><td>Helium 7B / 80 ms</td><td>权重 + <a href="https://github.com/kyutai-labs/moshi-finetune">微调代码</a></td><td>生态最熟，RetroThinker 配方现成；推理与中文弱</td></tr>
+  <tr><td><a href="https://arxiv.org/abs/2602.06053">PersonaPlex-7B</a></td><td>Moshi 架构 / 80 ms</td><td><a href="https://github.com/NVIDIA/personaplex">训练代码</a> + 权重</td><td><b>机制研究首选</b>：对话动态优于 Moshi，8GB 显存可量化推理；pause 场景 22% 需跟踪</td></tr>
+  <tr><td><a href="https://arxiv.org/abs/2606.14528">BayLing-Duplex</a></td><td>GLM-4-Voice 9B / 800 ms 块</td><td><a href="https://github.com/BayLing-Models/BayLing-Duplex">代码 + 模型</a></td><td>中文与推理更强，40 万合成样本即达 92% 轮转；块太粗，不适合精细开口研究</td></tr>
+  <tr><td><a href="https://arxiv.org/abs/2605.20755">DuplexSLA</a></td><td>Step-Audio 2 mini 7B / 160 ms</td><td>评测集公开，<a href="https://github.com/hyzhang24/DuplexSLA">权重待确认</a></td><td>最接近具身：动作通道并行输出工具调用；训练规模不可复现</td></tr>
+  <tr><td><a href="https://arxiv.org/abs/2609.08956">TASTE2</a> / <a href="https://arxiv.org/abs/2606.07547">LWS</a></td><td>文本对齐 / 三通道</td><td>LWS 代码 + 数据开源</td><td>迁移与可观测性抓手；TASTE2 用 CosyVoice2 解码，与客服 TTS 栈同源</td></tr>
+  <tr><td><a href="https://www.alphaxiv.org/abs/2609.14005">StepAudio 3</a></td><td>MoE 196B / 320 ms 块</td><td>未见开放权重</td><td>设计参照与 API 对标，非基座候选</td></tr>
+</table>
+</div>
+<p>一个来自 StepAudio 3 的实证锚点：<b>320 毫秒块粒度就足以在全双工基准上拿到 98.9 分。</b>因此 80 毫秒帧对机制研究（精细开口时机）仍有价值，但产品级体验不需要它；800 毫秒则可能偏粗。</p>
+
+<h3>6.2 数据的四个刻度</h3>
+<div class="tbl-scroll">
+<table>
+  <tr><th>档位</th><th>代表</th><th>规模</th><th>能得到什么</th></tr>
+  <tr><td>行为级发现</td><td>RetroThinker</td><td>GSM8K 约 7.5k 题 TTS，几十小时音频，LoRA</td><td>论文级机制验证；瓶颈在文本侧管线（judge、偏好对）</td></tr>
+  <tr><td>轮次制 → 全双工改造</td><td>BayLing-Duplex</td><td>40 万条全合成样本 + 200 步 DPO</td><td>92% 轮转、100% 打断</td></tr>
+  <tr><td>角色 / 风格改造</td><td>PersonaPlex</td><td>约 2,467 小时（真人 1,217h + 合成 2,250h）</td><td>对话动态大幅改善；纯合成缺真实行为丰富度，必须混合</td></tr>
+  <tr><td>从头做基座</td><td>Moshi / DuplexSLA / StepAudio 3</td><td>700 万小时预训练 / 50 万小时 CPT / 1.2T token</td><td>小团队不可及</td></tr>
+</table>
+</div>
+<p>本项目属于第一到第二档：<b>几十到几百小时合成数据 + 一张大卡即可出结果</b>；稀缺的是任务设计与监督信号的构造，不是算力。StepAudio 3 的消融（10 万条精选胜 200 万条随机）进一步说明数据应先于模型。</p>
+
+<h3>6.3 硬件</h3>
+<p>依据 moshi-finetune 的公开数据：LoRA 微调单张 H100 峰值显存约 40GB，8×H100 每卡约 24GB；推荐 LoRA rank ≤ 128、序列 100 秒、每卡 batch 16，2000 步可出结果。推理 bf16 约 16GB，量化后 8GB 可跑 PersonaPlex。结论：<b>一张 80GB 卡可完成 Phase 0–2 全部实验</b>；全参微调 7B 才需要多卡。</p>
+
+<!-- ============ 7 ============ -->
+<h2 id="s7"><span class="chn">第七节</span>风险与判断</h2>
+<ul>
+  <li><strong>潜 token 是否真的在想。</strong><a href="https://arxiv.org/pdf/2512.21711">Do Latent Tokens Think?</a> 用因果与对抗分析质疑潜推理的真实性。应对：Phase 3 的探针实验本身就是回答——若潜状态更新量与后续回复的正确性存在因果关系，质疑不成立；若不存在，转向显式段更重的混合。</li>
+  <li><strong>「改对」是瓶颈，而非「发现错」。</strong>oracle 消融只把 35% 提到 42%。潜空间里这个问题不会自动消失，只是换了形式；FLAIR 专家后验给了一个直接可量的目标。</li>
+  <li><strong>核心论文未开源。</strong>CT / FLAIR / DuplexPO 均未见代码；但机制描述足够清楚，LWS 开源、AdaSR 基于 veRL、Latent-IM 侧车不需重训底座，起步不受阻。</li>
+  <li><strong>数据管线工程量。</strong>双通道时间对齐数据的构建往往大于训练本身；这是横切工作第一天就开始的原因。</li>
+  <li><strong>智力与业务准确性。</strong>DuplexPO 证明解耦训练可不损智力，前提是「说什么」靠 SFT 保住；StepAudio 3 在零售类工具任务仍只有 37.7%。业务准确性仍要在文本侧守住，潜思考不能替代检索与流程。</li>
+  <li><strong>复杂推理的天花板。</strong>RetroThinker 对 5 步以上的题增益落入误差范围；Moshi 骨干本身弱。机制结论应在两个骨干上验证（PersonaPlex 与 BayLing/GLM）。</li>
+</ul>
+
+<div class="callout">
+  <div class="ct">可以立即在客服工程里落地的两条</div>
+  <p>不依赖新模型：① StepAudio 3 的三路路由（直答 / 轻量工具 / 异步后台任务 + 进度播报，且「没有工具证据不得宣称成功」）；② 「私有思考流用宽松投机接受、公开语音流严格验证」的解码原则。两者都可排进现有系统的近期迭代。</p>
+</div>
+
+<!-- ============ 8 ============ -->
+<h2 id="s8"><span class="chn">第八节</span>名词释义与出处 · 核心文献</h2>
+
+<div class="tbl-scroll">
+<table>
+  <tr><th>名词</th><th>全称 · 中文</th><th>一句话</th><th>出处</th></tr>
+  <tr><td>全双工</td><td>full-duplex · 全双工</td><td>模型同时听与说，处理打断、附和、停顿</td><td><a href="https://arxiv.org/abs/2606.19453">2606.19453</a>（综述）</td></tr>
+  <tr><td>RTF</td><td>real-time factor · 实时率</td><td>每帧计算耗时 / 帧长，必须 &lt; 1</td><td>—</td></tr>
+  <tr><td>ζ / QC</td><td>Question Completeness · 问题完整度</td><td>部分问题对答案的 KL 信息量占比，决定何时开始推理</td><td><a href="https://arxiv.org/abs/2510.07497">2510.07497</a></td></tr>
+  <tr><td>RetroThinker</td><td>retrospective thinking · 回溯式思考</td><td>[✔]/[✘] 前向自修正，不回滚</td><td><a href="https://arxiv.org/abs/2609.11864">2609.11864</a></td></tr>
+  <tr><td>LengthDPO</td><td>length-based direct preference optimization · 长度偏好优化</td><td>偏好「正确且短」的推理链</td><td><a href="https://arxiv.org/abs/2510.07497">2510.07497</a></td></tr>
+  <tr><td>CT-SDLM</td><td>Chronological Thinking · 时序思考</td><td>听时用结构化节点替代静音符，零延迟</td><td><a href="https://arxiv.org/abs/2510.05150">2510.05150</a></td></tr>
+  <tr><td>FLAIR</td><td>Full-duplex LAtent and Internal Reasoning · 全双工潜内在推理</td><td>逐帧潜向量回灌 + ELBO 专家后验 + 时机头</td><td><a href="https://arxiv.org/abs/2603.17837">2603.17837</a></td></tr>
+  <tr><td>ELBO</td><td>evidence lower bound · 证据下界</td><td>变分推断目标：重建项 + KL 正则</td><td>—</td></tr>
+  <tr><td>DuplexPO / FCDR</td><td>Duplex Policy Optimization / Factorized Conversational Dynamics Reward · 因子化对话动态奖励</td><td>关键窗口 RL 训「何时说」，不损智力</td><td><a href="https://arxiv.org/abs/2607.07148">2607.07148</a></td></tr>
+  <tr><td>MPS</td><td>Mind-paced Speaking · 双脑</td><td>Formulation 出思考、Articulation 边说</td><td><a href="https://arxiv.org/abs/2510.09592">2510.09592</a></td></tr>
+  <tr><td>Speak-First / Think-First</td><td>— · 先说 / 先想</td><td>是否等一段思考前缀再开口</td><td><a href="https://www.alphaxiv.org/abs/2609.14005">2609.14005</a></td></tr>
+  <tr><td>Adaptive Thinking</td><td>— · 自适应思考</td><td>按轮决定是否显式推理</td><td><a href="https://www.alphaxiv.org/abs/2609.14005">2609.14005</a></td></tr>
+  <tr><td>MTP</td><td>multi-token prediction · 多 token 预测</td><td>多头预测未来 token，作草稿加速</td><td><a href="https://arxiv.org/abs/2404.19737">2404.19737</a></td></tr>
+  <tr><td>AuT</td><td>Audio Transformer · 音频编码器</td><td>Qwen3-Omni 的音频前端，StepAudio 3 直接借用</td><td><a href="https://arxiv.org/abs/2509.17765">2509.17765</a></td></tr>
+  <tr><td>wait/think/answer 控制器</td><td>— · 等 / 想 / 答控制器</td><td>0.5 s 网格上的三动作策略，SFT + DAPO</td><td><a href="https://arxiv.org/abs/2605.27190">2605.27190</a></td></tr>
+  <tr><td>SxS</td><td>Side-by-Side · 并行披露策略</td><td>think / speak 作为可学习披露决策，「沉默税」</td><td><a href="https://arxiv.org/abs/2605.03314">2605.03314</a></td></tr>
+  <tr><td>AdaSR / HRPO</td><td>Adaptive Streaming Reasoning / Hierarchical Relative Policy Optimization</td><td>流式推理的分层优势 RL</td><td><a href="https://arxiv.org/abs/2606.14694">2606.14694</a></td></tr>
+  <tr><td>Latent-IM</td><td>Latent Interaction Management · 潜空间交互管理</td><td>冻结底座 + 侧车读残差流选对话动作 + 激活导向</td><td><a href="https://arxiv.org/abs/2607.26928">2607.26928</a></td></tr>
+  <tr><td>LWS</td><td>Listen-Write-Speak · 听写说三通道</td><td>可见文本作为一等输出通道</td><td><a href="https://arxiv.org/abs/2606.07547">2606.07547</a></td></tr>
+  <tr><td>COCONUT</td><td>Chain of Continuous Thought · 连续思维链</td><td>隐状态直接回灌，课程式内化</td><td><a href="https://arxiv.org/abs/2412.06769">2412.06769</a></td></tr>
+  <tr><td>循环 Transformer / 停机门</td><td>looped transformer / halting gate</td><td>共享块重复 k 次，门决定何时停</td><td><a href="https://arxiv.org/abs/2502.05171">2502.05171</a> · <a href="https://arxiv.org/abs/2510.25741">2510.25741</a> · <a href="https://www.alphaxiv.org/abs/2605.23872">2605.23872</a></td></tr>
+  <tr><td>GRPO / DAPO / DPO</td><td>group relative / decoupled clip & dynamic sampling policy optimization / direct preference optimization</td><td>本项目涉及的三种偏好与策略优化</td><td><a href="https://arxiv.org/abs/2402.03300">2402.03300</a> · <a href="https://arxiv.org/abs/2305.18290">2305.18290</a></td></tr>
+  <tr><td>LoRA</td><td>low-rank adaptation · 低秩适配</td><td>单卡微调 7B 的手段</td><td><a href="https://arxiv.org/abs/2106.09685">2106.09685</a></td></tr>
+  <tr><td>Full-Duplex-Bench / DuplexSLA-Bench / τ-Voice</td><td>— · 三个评测基准</td><td>轮转与打断 / 停顿附和工具 / 语音代理任务成功率</td><td><a href="https://arxiv.org/abs/2503.04721">2503.04721</a> · <a href="https://arxiv.org/abs/2604.04847">2604.04847</a> · <a href="https://github.com/hyzhang24/DuplexSLA">DuplexSLA</a></td></tr>
+  <tr><td>SpokenWOZ / MMSU / GSM8K</td><td>— · 任务型对话 / 口语理解推理 / 小学数学</td><td>各线常用的能力基准</td><td><a href="https://arxiv.org/abs/2506.04779">2506.04779</a> · <a href="https://arxiv.org/abs/2110.14168">2110.14168</a></td></tr>
+</table>
+</div>
+
+<h3>核心文献（★ 优先精读）</h3>
+<ul>
+  <li>★ <a href="https://arxiv.org/abs/2609.11864">RetroThinker</a> · ★ <a href="https://arxiv.org/abs/2510.07497">Can Speech LLMs Think while Listening?</a> —— 显式修正线</li>
+  <li>★ <a href="https://arxiv.org/abs/2603.17837">The Silent Thought（FLAIR）</a> · ★ <a href="https://arxiv.org/abs/2510.05150">Chronological Thinking</a> · ★ <a href="https://arxiv.org/abs/2607.07148">DuplexPO</a> · <a href="https://arxiv.org/abs/2510.09592">Mind-paced Speaking</a> —— 潜思考与时机线</li>
+  <li>★ <a href="https://www.alphaxiv.org/abs/2609.14005">StepAudio 3 Realtime</a> —— 量产参照</li>
+  <li><a href="https://arxiv.org/abs/2605.27190">Learning When to Think While Listening</a> · <a href="https://arxiv.org/abs/2605.03314">When to Think, When to Speak</a> · <a href="https://arxiv.org/abs/2606.14694">AdaSR</a> · <a href="https://arxiv.org/abs/2607.26928">Latent-IM</a> · <a href="https://arxiv.org/abs/2606.07547">LWS</a> —— 决策策略与可观测</li>
+  <li><a href="https://arxiv.org/abs/2412.06769">COCONUT</a> · <a href="https://arxiv.org/abs/2502.05171">Recurrent Depth</a> · <a href="https://arxiv.org/abs/2510.25741">Ouro</a> · <a href="https://www.alphaxiv.org/abs/2605.23872">Training-Free Looped</a> · <a href="https://www.alphaxiv.org/abs/2608.09444">Depth-adaptive Inference</a> · <a href="https://yifanzhang-pro.github.io/recurrent-looped-tranformer/">Recurrent Looped Transformer</a> —— 循环与潜推理</li>
+  <li><a href="https://arxiv.org/abs/2410.00037">Moshi</a> · <a href="https://arxiv.org/abs/2602.06053">PersonaPlex</a> · <a href="https://arxiv.org/abs/2606.14528">BayLing-Duplex</a> · <a href="https://arxiv.org/abs/2605.20755">DuplexSLA</a> · <a href="https://arxiv.org/abs/2609.08956">TASTE2</a> · <a href="https://www.alphaxiv.org/abs/2609.05592">Self-Listening</a> —— 基座与系统</li>
+  <li><a href="https://arxiv.org/abs/2510.06917">SHANKS</a> · <a href="https://arxiv.org/abs/2507.15375">STITCH</a> · <a href="https://arxiv.org/abs/2607.04941">DuplexChat（数据）</a> · <a href="https://arxiv.org/pdf/2512.21711">Do Latent Tokens Think?</a> —— 相关与风险</li>
+</ul>
+
+<p class="fin">材料来源：2026-09-11 至 09-15 研究笔记（RetroThinker 线、基座与资源判断）；2026-09-15 补充调研（潜思考与时机线、决策与架构旁支）；2026-09-20 StepAudio 3 技术报告。背景机理见《从 Prefill 到全双工》与《从 Transformer 到全模态》两讲。文中数字均出自所引论文；「待确认」项以原始仓库为准。</p>
+
+</div>

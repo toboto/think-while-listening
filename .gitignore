@@ -1,0 +1,23 @@
+# 数据与模型产物
+data/
+runs/
+outputs/
+checkpoints/
+*.wav
+*.flac
+*.mp3
+*.pt
+*.pth
+*.safetensors
+*.bin
+*.ckpt
+
+# 环境
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+node_modules/
+.DS_Store
+.ipynb_checkpoints/

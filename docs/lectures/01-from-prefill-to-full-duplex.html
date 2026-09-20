@@ -1,0 +1,790 @@
+<meta charset="utf-8">
+<title>从 Prefill 到全双工</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@500;700;900&family=Noto+Serif+SC:wght@400;600;700&family=JetBrains+Mono:wght@400;600&display=swap">
+<style>
+  :root {
+    --paper: #F7F9F8;
+    --ink: #1E2A2B;
+    --muted: #5C6B6B;
+    --line: #D5DEDC;
+    --panel: #FFFFFF;
+    --chip: #EDF2F0;
+    --hot: #D95D39;
+    --hot-soft: #F8E3DA;
+    --cool: #2F7DC0;
+    --cool-soft: #DEEAF5;
+    --ok: #3F8E5C;
+    --ok-soft: #DFEEE4;
+    --bad: #C2402F;
+    --bad-soft: #F6DFDB;
+    --gray-soft: #E7ECEA;
+    --sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    --serif: "Noto Serif SC", "Songti SC", serif;
+    --mono: "JetBrains Mono", "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --paper: #14181B;
+      --ink: #E3E7E6;
+      --muted: #97A5A3;
+      --line: #2C3438;
+      --panel: #1B2125;
+      --chip: #232B2F;
+      --hot: #E8794F;
+      --hot-soft: #3A2620;
+      --cool: #5FA3DC;
+      --cool-soft: #1D2C3A;
+      --ok: #6CB588;
+      --ok-soft: #1E2F26;
+      --bad: #E06A57;
+      --bad-soft: #38211E;
+      --gray-soft: #262E31;
+    }
+  }
+  :root[data-theme="dark"] {
+    --paper: #14181B;
+    --ink: #E3E7E6;
+    --muted: #97A5A3;
+    --line: #2C3438;
+    --panel: #1B2125;
+    --chip: #232B2F;
+    --hot: #E8794F;
+    --hot-soft: #3A2620;
+    --cool: #5FA3DC;
+    --cool-soft: #1D2C3A;
+    --ok: #6CB588;
+    --ok-soft: #1E2F26;
+    --bad: #E06A57;
+    --bad-soft: #38211E;
+    --gray-soft: #262E31;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--serif);
+    font-size: 16.5px;
+    line-height: 1.95;
+    margin: 0;
+    padding: 0 20px 96px;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 730px; margin: 0 auto; }
+
+  header.doc { padding: 64px 0 8px; }
+  .eyebrow {
+    font-family: var(--sans); font-size: 12px; font-weight: 700;
+    letter-spacing: .22em; color: var(--muted); text-transform: uppercase;
+  }
+  h1 {
+    font-family: var(--sans); font-weight: 900; font-size: 40px;
+    line-height: 1.25; margin: 10px 0 14px; letter-spacing: .01em; text-wrap: balance;
+  }
+  .lede { color: var(--muted); font-size: 16px; margin: 0 0 28px; max-width: 40em; }
+
+  nav.toc {
+    border: 1px solid var(--line); border-radius: 10px;
+    padding: 18px 22px; margin: 8px 0 44px; background: var(--panel);
+    font-family: var(--sans); font-size: 14.5px; line-height: 2.1;
+  }
+  nav.toc .toc-t { font-weight: 700; font-size: 13px; letter-spacing: .12em; color: var(--muted); margin-bottom: 4px; }
+  nav.toc a { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--line); }
+  nav.toc a:hover, nav.toc a:focus-visible { border-bottom-color: var(--hot); color: var(--hot); }
+  nav.toc ol { margin: 0; padding-left: 1.4em; }
+
+  h2 {
+    font-family: var(--sans); font-weight: 900; font-size: 27px; line-height: 1.35;
+    margin: 72px 0 6px; text-wrap: balance;
+  }
+  h2 .chn {
+    display: block; font-size: 12px; font-weight: 700; letter-spacing: .22em;
+    color: var(--hot); margin-bottom: 8px;
+  }
+  h3 {
+    font-family: var(--sans); font-weight: 700; font-size: 19px;
+    margin: 44px 0 4px; line-height: 1.5; text-wrap: balance;
+  }
+  p { margin: 14px 0; }
+  strong { font-weight: 700; }
+  em { font-style: normal; text-emphasis: dot; text-emphasis-position: under right; }
+
+  code, .tok {
+    font-family: var(--mono); font-size: .85em;
+    background: var(--chip); border: 1px solid var(--line);
+    border-radius: 5px; padding: 1px 6px 2px; white-space: nowrap;
+  }
+
+  figure.fig {
+    margin: 30px 0; border: 1px solid var(--line); border-radius: 12px;
+    background: var(--panel); padding: 22px 18px 14px;
+  }
+  figure.fig .scroller { overflow-x: auto; }
+  figure.fig svg { display: block; margin: 0 auto; min-width: 620px; max-width: 100%; height: auto; }
+  figcaption {
+    font-family: var(--sans); font-size: 13.5px; color: var(--muted);
+    line-height: 1.8; margin-top: 12px; padding: 0 6px;
+  }
+  figcaption b { color: var(--ink); font-weight: 700; }
+
+  svg text { font-family: var(--sans); font-size: 12.5px; fill: currentColor; }
+  svg .m { font-family: var(--mono); font-size: 11px; }
+  svg .mut { fill: var(--muted); }
+  svg .sm { font-size: 11.5px; }
+  svg .b { font-weight: 700; }
+  svg .cell-g { fill: var(--gray-soft); stroke: var(--muted); stroke-width: 1; }
+  svg .cell-c { fill: var(--cool-soft); stroke: var(--cool); stroke-width: 1.2; }
+  svg .cell-h { fill: var(--hot-soft); stroke: var(--hot); stroke-width: 1.4; }
+  svg .cell-ok { fill: var(--ok-soft); stroke: var(--ok); stroke-width: 1.2; }
+  svg .cell-bad { fill: var(--bad-soft); stroke: var(--bad); stroke-width: 1.2; }
+  svg .cell-empty { fill: none; stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+  svg .box { fill: var(--panel); stroke: var(--ink); stroke-width: 1.3; }
+  svg .box-soft { fill: var(--chip); stroke: var(--muted); stroke-width: 1; }
+  svg .wire { stroke: currentColor; stroke-width: 1.3; fill: none; }
+  svg .wire-c { stroke: var(--cool); stroke-width: 1.3; fill: none; }
+  svg .wire-h { stroke: var(--hot); stroke-width: 1.5; fill: none; }
+  svg .wire-dash { stroke-dasharray: 4 4; }
+  svg .t-hot { fill: var(--hot); }
+  svg .t-cool { fill: var(--cool); }
+  svg .t-ok { fill: var(--ok); }
+  svg .t-bad { fill: var(--bad); }
+  svg .bar { fill: var(--cool-soft); stroke: var(--cool); stroke-width: 1; }
+  svg .bar-win { fill: var(--hot-soft); stroke: var(--hot); stroke-width: 1.3; }
+
+  .callout {
+    border: 1px solid var(--line); border-left: 4px solid var(--hot);
+    border-radius: 0 10px 10px 0; background: var(--panel);
+    padding: 14px 20px; margin: 28px 0; font-size: 15.5px;
+  }
+  .callout .ct {
+    font-family: var(--sans); font-weight: 700; font-size: 13px;
+    letter-spacing: .14em; color: var(--hot); margin-bottom: 6px;
+  }
+  .callout p { margin: 8px 0; }
+
+  .note {
+    border: 1px solid var(--line); border-radius: 10px; background: var(--chip);
+    padding: 12px 18px; margin: 22px 0; font-size: 15px; color: var(--ink);
+  }
+
+  table {
+    border-collapse: collapse; width: 100%; margin: 24px 0;
+    font-family: var(--sans); font-size: 14px; line-height: 1.7;
+    font-variant-numeric: tabular-nums;
+  }
+  th, td { border: 1px solid var(--line); padding: 9px 12px; text-align: left; vertical-align: top; }
+  th { background: var(--chip); font-weight: 700; font-size: 13px; }
+  td.num { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
+  .tbl-scroll { overflow-x: auto; }
+
+  ul, ol { padding-left: 1.6em; }
+  li { margin: 6px 0; }
+  a { color: var(--cool); text-decoration: none; border-bottom: 1px solid var(--line); }
+  a:hover, a:focus-visible { color: var(--hot); border-bottom-color: var(--hot); }
+  hr { border: none; border-top: 1px solid var(--line); margin: 56px 0; }
+  .fin { color: var(--muted); font-family: var(--sans); font-size: 14px; margin-top: 48px; }
+</style>
+
+<div class="wrap">
+
+<header class="doc">
+  <div class="eyebrow">写给第一次做模型的工程师 · 2026-08</div>
+  <h1>从 Prefill 到全双工</h1>
+  <p class="lede">一份图解讲义：先弄清一个 token 究竟是怎么蹦出来的（自回归、注意力、KV cache），再看「推理模型」改变了什么，最后看语音对话模型把哪条规则变成了物理约束。每章末尾都会回到我们的语音客服系统，把机理和我们已有的工程对上号。</p>
+  <nav class="toc">
+    <div class="toc-t">目录</div>
+    <ol>
+      <li><a href="#ch1">一个 token 是怎么蹦出来的 —— 文本模型的机理</a></li>
+      <li><a href="#ch2">推理模型 —— 同一台机器，另一份出厂行为</a></li>
+      <li><a href="#ch3">语音模型 —— 当时间轴变成物理的</a></li>
+      <li><a href="#ch4">三种模型对照表与我们的落点</a></li>
+    </ol>
+  </nav>
+</header>
+
+<!-- ================= 第一章 ================= -->
+<h2 id="ch1"><span class="chn">第一章</span>一个 token 是怎么蹦出来的</h2>
+
+<h3>1.1 Token：模型世界里的原子</h3>
+<p>模型不认识「字」，只认识<strong>词表（vocabulary）里的编号</strong>。输入的第一步是 tokenizer 把文本切成 token，每个 token 对应词表里的一个整数 id；以 Qwen 系列为例，词表约 15.2 万项。中文里一个汉字通常是一个 token，常见词（如「多少」「价格」）会合并成一个。进入模型后，每个 id 被查表换成一个几千维的向量（embedding）——从这一刻起，模型内部流动的都是向量，与「字」再无关系。</p>
+
+<figure class="fig">
+  <div class="scroller">
+  <svg viewBox="0 0 760 168" role="img" aria-label="一句话被 tokenizer 切成 token 序列，每个 token 对应词表中的一个整数 id">
+    <defs><marker id="a1" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="currentColor"/></marker></defs>
+    <rect x="230" y="14" width="300" height="34" rx="8" class="box"/>
+    <text x="380" y="36" text-anchor="middle">“请问这款车衣多少钱？”</text>
+    <line x1="380" y1="48" x2="380" y2="76" class="wire" marker-end="url(#a1)"/>
+    <text x="392" y="66" class="sm mut">tokenizer 切分</text>
+    <g>
+      <rect x="105" y="84" width="66" height="30" rx="5" class="cell-g"/><text x="138" y="104" text-anchor="middle">请问</text>
+      <rect x="177" y="84" width="52" height="30" rx="5" class="cell-g"/><text x="203" y="104" text-anchor="middle">这</text>
+      <rect x="235" y="84" width="52" height="30" rx="5" class="cell-g"/><text x="261" y="104" text-anchor="middle">款</text>
+      <rect x="293" y="84" width="66" height="30" rx="5" class="cell-g"/><text x="326" y="104" text-anchor="middle">车衣</text>
+      <rect x="365" y="84" width="66" height="30" rx="5" class="cell-g"/><text x="398" y="104" text-anchor="middle">多少</text>
+      <rect x="437" y="84" width="52" height="30" rx="5" class="cell-g"/><text x="463" y="104" text-anchor="middle">钱</text>
+      <rect x="495" y="84" width="52" height="30" rx="5" class="cell-g"/><text x="521" y="104" text-anchor="middle">？</text>
+      <text x="138" y="134" text-anchor="middle" class="m mut">104021</text>
+      <text x="203" y="134" text-anchor="middle" class="m mut">99525</text>
+      <text x="261" y="134" text-anchor="middle" class="m mut">99730</text>
+      <text x="326" y="134" text-anchor="middle" class="m mut">111207</text>
+      <text x="398" y="134" text-anchor="middle" class="m mut">101064</text>
+      <text x="463" y="134" text-anchor="middle" class="m mut">99632</text>
+      <text x="521" y="134" text-anchor="middle" class="m mut">11319</text>
+      <text x="380" y="158" text-anchor="middle" class="sm mut">token id（示意值）· 词表 ≈ 15.2 万项</text>
+    </g>
+  </svg>
+  </div>
+  <figcaption><b>图 1 · 文本 → token 序列。</b>模型的全部输入输出都是这种整数序列；「生成一段话」在机器视角里是「生成一串编号」。</figcaption>
+</figure>
+
+<h3>1.2 一次前向传播 = 一次「下一个 token」预测</h3>
+<p>把 token 序列送进模型，经过 N 层结构完全相同的 Transformer 层（每层 = 自注意力 + 前馈网络，Qwen2.5-7B 是 28 层），最后一层的输出经过一个线性投影（LM head），得到<strong>整个词表上的概率分布</strong>——15.2 万个候选，各自一个概率。这就是一次前向传播的全部产出：<em>不是一句话，只是「下一个 token 是谁」的一张概率表</em>。</p>
+<p>然后从这张表里<strong>采样</strong>出一个 token。温度（temperature）控制分布的尖锐程度，top-p 把长尾截掉——这也是为什么同样的输入可能得到不同的输出：随机性只发生在采样这一步，前向计算本身是确定的。</p>
+
+<figure class="fig">
+  <div class="scroller">
+  <svg viewBox="0 0 800 218" role="img" aria-label="token 序列经过多层 Transformer 后得到词表概率分布，从中采样出下一个 token">
+    <defs><marker id="a2" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="currentColor"/></marker></defs>
+    <g>
+      <rect x="20" y="88" width="44" height="28" rx="5" class="cell-g"/><text x="42" y="107" text-anchor="middle" class="sm">请问</text>
+      <rect x="68" y="88" width="34" height="28" rx="5" class="cell-g"/><text x="85" y="107" text-anchor="middle" class="sm">这</text>
+      <rect x="106" y="88" width="34" height="28" rx="5" class="cell-g"/><text x="123" y="107" text-anchor="middle" class="sm">款</text>
+      <rect x="144" y="88" width="44" height="28" rx="5" class="cell-g"/><text x="166" y="107" text-anchor="middle" class="sm">车衣</text>
+      <rect x="192" y="88" width="44" height="28" rx="5" class="cell-g"/><text x="214" y="107" text-anchor="middle" class="sm">多少</text>
+      <rect x="240" y="88" width="34" height="28" rx="5" class="cell-g"/><text x="257" y="107" text-anchor="middle" class="sm">钱</text>
+      <rect x="278" y="88" width="34" height="28" rx="5" class="cell-g"/><text x="295" y="107" text-anchor="middle" class="sm">？</text>
+    </g>
+    <line x1="318" y1="102" x2="352" y2="102" class="wire" marker-end="url(#a2)"/>
+    <rect x="356" y="40" width="150" height="124" rx="10" class="box"/>
+    <text x="431" y="88" text-anchor="middle" class="b">Transformer</text>
+    <text x="431" y="110" text-anchor="middle" class="sm mut">× 28 层</text>
+    <text x="431" y="130" text-anchor="middle" class="sm mut">注意力 + 前馈</text>
+    <line x1="510" y1="102" x2="544" y2="102" class="wire" marker-end="url(#a2)"/>
+    <text x="527" y="90" class="sm mut" text-anchor="middle"></text>
+    <g>
+      <text x="552" y="34" class="sm mut">词表上的概率分布（前几名）</text>
+      <text x="568" y="62" text-anchor="start" class="sm">您</text>
+      <rect x="600" y="50" width="126" height="15" rx="3" class="bar-win"/>
+      <text x="732" y="62" class="m mut">0.41</text>
+      <text x="568" y="90" text-anchor="start" class="sm">这</text>
+      <rect x="600" y="78" width="55" height="15" rx="3" class="bar"/>
+      <text x="661" y="90" class="m mut">0.18</text>
+      <text x="568" y="118" text-anchor="start" class="sm">亲</text>
+      <rect x="600" y="106" width="25" height="15" rx="3" class="bar"/>
+      <text x="631" y="118" class="m mut">0.08</text>
+      <text x="568" y="146" text-anchor="start" class="sm">…</text>
+      <rect x="600" y="134" width="10" height="15" rx="3" class="bar"/>
+    </g>
+    <line x1="663" y1="170" x2="663" y2="192" class="wire-h" marker-end="url(#a2)"/>
+    <text x="651" y="186" text-anchor="end" class="sm t-hot">采样（temperature / top-p）</text>
+    <rect x="628" y="196" width="34" height="1" fill="none"/>
+    <text x="663" y="212" text-anchor="middle" class="b t-hot">→ 选中「您」</text>
+  </svg>
+  </div>
+  <figcaption><b>图 2 · 一次前向只做一件事。</b>无论模型多大，一次计算的产出永远是「下一个 token 的概率表」；文本是靠反复执行这一步长出来的。</figcaption>
+</figure>
+
+<h3>1.3 自回归循环：输出接回输入</h3>
+<p>你的直觉完全正确：<strong>刚采样出的 token 会被拼到序列末尾，作为下一步的输入</strong>，模型再预测下一个，如此循环，直到采样出一个特殊的「停止符」（EOS，如 <span class="tok">&lt;|im_end|&gt;</span>）或达到长度上限。这个循环叫<strong>自回归（autoregressive）生成</strong>——模型没有「整句话的腹稿」，每个 token 都是临场决定的。</p>
+
+<figure class="fig">
+  <div class="scroller">
+  <svg viewBox="0 0 800 236" role="img" aria-label="自回归循环：每一步把采样出的 token 追加到序列末尾，再预测下一个，直到生成 EOS 停止符">
+    <defs><marker id="a3" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="currentColor"/></marker></defs>
+    <text x="24" y="30" class="sm mut">第 1 步</text>
+    <g>
+      <rect x="90" y="14" width="150" height="26" rx="5" class="cell-g"/><text x="165" y="32" text-anchor="middle" class="sm">…车衣多少钱？</text>
+      <rect x="246" y="14" width="34" height="26" rx="5" class="cell-h"/><text x="263" y="32" text-anchor="middle" class="sm t-hot">您</text>
+    </g>
+    <text x="24" y="80" class="sm mut">第 2 步</text>
+    <g>
+      <rect x="90" y="64" width="150" height="26" rx="5" class="cell-g"/><text x="165" y="82" text-anchor="middle" class="sm">…车衣多少钱？</text>
+      <rect x="246" y="64" width="34" height="26" rx="5" class="cell-c"/><text x="263" y="82" text-anchor="middle" class="sm">您</text>
+      <rect x="284" y="64" width="34" height="26" rx="5" class="cell-h"/><text x="301" y="82" text-anchor="middle" class="sm t-hot">好</text>
+    </g>
+    <text x="24" y="130" class="sm mut">第 3 步</text>
+    <g>
+      <rect x="90" y="114" width="150" height="26" rx="5" class="cell-g"/><text x="165" y="132" text-anchor="middle" class="sm">…车衣多少钱？</text>
+      <rect x="246" y="114" width="34" height="26" rx="5" class="cell-c"/><text x="263" y="132" text-anchor="middle" class="sm">您</text>
+      <rect x="284" y="114" width="34" height="26" rx="5" class="cell-c"/><text x="301" y="132" text-anchor="middle" class="sm">好</text>
+      <rect x="322" y="114" width="34" height="26" rx="5" class="cell-h"/><text x="339" y="132" text-anchor="middle" class="sm t-hot">，</text>
+    </g>
+    <text x="24" y="180" class="sm mut">第 n 步</text>
+    <g>
+      <rect x="90" y="164" width="150" height="26" rx="5" class="cell-g"/><text x="165" y="182" text-anchor="middle" class="sm">…车衣多少钱？</text>
+      <rect x="246" y="164" width="150" height="26" rx="5" class="cell-c"/><text x="321" y="182" text-anchor="middle" class="sm">您好，这款车衣…</text>
+      <rect x="402" y="164" width="52" height="26" rx="5" class="cell-empty"/><text x="428" y="182" text-anchor="middle" class="m mut">EOS</text>
+    </g>
+    <path d="M 470 27 C 560 27 560 27 560 96 C 560 165 560 165 476 178" class="wire-h wire-dash" marker-end="url(#a3)" fill="none"/>
+    <text x="580" y="96" class="sm t-hot">采样 → 追加到末尾</text>
+    <text x="580" y="116" class="sm t-hot">→ 再做一次前向</text>
+    <text x="472" y="206" class="sm mut">直到采样出 EOS，生成结束</text>
+  </svg>
+  </div>
+  <figcaption><b>图 3 · 自回归循环。</b>橙色 = 本步新生成的 token；它下一步就变成输入的一部分（蓝色）。「输出送回输入端」在逻辑上就是这么发生的——但计算上并不需要重算整段，见 1.5 节。</figcaption>
+</figure>
+
+<div class="note">顺带一个对后面很重要的事实：<strong>「多轮对话」在模型眼里不是多条消息，而是一条不断变长的序列</strong>。系统提示词、每轮 user / assistant 的内容，被聊天模板拼成带角色标记的一长串 token（<span class="tok">&lt;|im_start|&gt;user … &lt;|im_start|&gt;assistant …</span>）。所谓「带着历史重新提问」，物理上就是把这条长序列重新喂一遍。</div>
+
+<h3>1.4 注意力与 Q / K / V：token 之间怎么互相看</h3>
+<p>每层的核心是<strong>自注意力（self-attention）</strong>。每个 token 的向量会派生出三个角色：<strong>Q（query，我想找什么）、K（key，我是什么的索引）、V（value，我的实际内容）</strong>。新 token 用自己的 Q 去和<em>前面每个</em> token 的 K 打分，得到一组权重，再按权重把它们的 V 加权求和——相当于「按需检索历史，把相关内容取回来」。「多少钱」的 Q 会在「车衣」的 K 上打出高分，于是「车衣」的信息被大量取入，模型才知道问的是哪款产品的价格。</p>
+<p>关键约束是<strong>因果掩码（causal mask）</strong>：每个 token 只允许看它<em>之前</em>的 token，看不到未来。这带来两个决定性的推论：其一，训练和 prefill 时<strong>所有位置可以并行计算</strong>（每个位置只依赖左边，互不等待）；其二，<strong>早到 token 的计算结果永远不会因为晚到的 token 而改变</strong>——这正是「流式追加输入」在数学上成立的原因。</p>
+
+<figure class="fig">
+  <div class="scroller">
+  <svg viewBox="0 0 820 268" role="img" aria-label="左：因果掩码决定每个 token 只能看到它之前的 token；右：新 token 用 Q 与历史 K 打分，按权重加权求和历史 V">
+    <defs><marker id="a4" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="currentColor"/></marker></defs>
+    <text x="30" y="28" class="b">因果掩码：谁能看谁</text>
+    <g>
+      <text x="96" y="60" text-anchor="middle" class="sm mut">被看 →</text>
+      <text x="150" y="60" text-anchor="middle" class="sm">t1</text>
+      <text x="188" y="60" text-anchor="middle" class="sm">t2</text>
+      <text x="226" y="60" text-anchor="middle" class="sm">t3</text>
+      <text x="264" y="60" text-anchor="middle" class="sm">t4</text>
+      <text x="302" y="60" text-anchor="middle" class="sm">t5</text>
+      <text x="112" y="90" text-anchor="end" class="sm">t1</text>
+      <text x="112" y="124" text-anchor="end" class="sm">t2</text>
+      <text x="112" y="158" text-anchor="end" class="sm">t3</text>
+      <text x="112" y="192" text-anchor="end" class="sm">t4</text>
+      <text x="112" y="226" text-anchor="end" class="sm">t5</text>
+      <rect x="134" y="72" width="32" height="26" rx="4" class="cell-c"/>
+      <rect x="134" y="106" width="32" height="26" rx="4" class="cell-c"/><rect x="172" y="106" width="32" height="26" rx="4" class="cell-c"/>
+      <rect x="134" y="140" width="32" height="26" rx="4" class="cell-c"/><rect x="172" y="140" width="32" height="26" rx="4" class="cell-c"/><rect x="210" y="140" width="32" height="26" rx="4" class="cell-c"/>
+      <rect x="134" y="174" width="32" height="26" rx="4" class="cell-c"/><rect x="172" y="174" width="32" height="26" rx="4" class="cell-c"/><rect x="210" y="174" width="32" height="26" rx="4" class="cell-c"/><rect x="248" y="174" width="32" height="26" rx="4" class="cell-c"/>
+      <rect x="134" y="208" width="32" height="26" rx="4" class="cell-c"/><rect x="172" y="208" width="32" height="26" rx="4" class="cell-c"/><rect x="210" y="208" width="32" height="26" rx="4" class="cell-c"/><rect x="248" y="208" width="32" height="26" rx="4" class="cell-c"/><rect x="286" y="208" width="32" height="26" rx="4" class="cell-h"/>
+      <rect x="172" y="72" width="146" height="26" rx="4" class="cell-empty" opacity="0.55"/>
+      <rect x="210" y="106" width="108" height="26" rx="4" class="cell-empty" opacity="0.55"/>
+      <rect x="248" y="140" width="70" height="26" rx="4" class="cell-empty" opacity="0.55"/>
+      <rect x="286" y="174" width="32" height="26" rx="4" class="cell-empty" opacity="0.55"/>
+      <text x="226" y="256" text-anchor="middle" class="sm mut">虚线区 = 未来，被掩码遮住</text>
+    </g>
+    <text x="430" y="28" class="b">新 token 的一次注意力检索</text>
+    <g>
+      <rect x="430" y="48" width="120" height="28" rx="6" class="cell-h"/>
+      <text x="490" y="67" text-anchor="middle" class="sm">新 token 的 Q</text>
+      <text x="612" y="52" class="sm mut">历史 token 的 K（打分）→ 权重</text>
+      <g>
+        <rect x="586" y="66" width="58" height="24" rx="4" class="cell-c"/><text x="615" y="82" text-anchor="middle" class="sm">车衣 K</text>
+        <text x="704" y="82" class="m t-cool">0.62</text>
+        <rect x="586" y="98" width="58" height="24" rx="4" class="cell-c"/><text x="615" y="114" text-anchor="middle" class="sm">钱 K</text>
+        <text x="704" y="114" class="m t-cool">0.24</text>
+        <rect x="586" y="130" width="58" height="24" rx="4" class="cell-c"/><text x="615" y="146" text-anchor="middle" class="sm">请问 K</text>
+        <text x="704" y="146" class="m t-cool">0.05</text>
+      </g>
+      <line x1="552" y1="62" x2="582" y2="78" class="wire" marker-end="url(#a4)"/>
+      <line x1="552" y1="66" x2="582" y2="110" class="wire" marker-end="url(#a4)"/>
+      <line x1="552" y1="70" x2="582" y2="142" class="wire" marker-end="url(#a4)"/>
+      <line x1="660" y1="170" x2="660" y2="196" class="wire" marker-end="url(#a4)"/>
+      <rect x="560" y="200" width="200" height="30" rx="6" class="box-soft"/>
+      <text x="660" y="220" text-anchor="middle" class="sm">按权重加权求和历史 V</text>
+      <text x="660" y="252" text-anchor="middle" class="sm mut">= 本层输出，继续送入下一层</text>
+    </g>
+  </svg>
+  </div>
+  <figcaption><b>图 4 · 因果注意力与 QKV。</b>左：t5 能看 t1–t5，看不到未来——所以每个位置可独立并行算。右：注意力就是一次「Q 查询、K 索引、V 取内容」的软检索。<b>历史 token 的 K 和 V 会被反复用到，这就是缓存的对象。</b></figcaption>
+</figure>
+
+<h3>1.5 Prefill 与 Decode：一次推理的两个阶段</h3>
+<p>现在把 1.3 和 1.4 拼起来，就得到实际推理系统的样子。「每步都重算整段输入」显然浪费——历史 token 的 K/V 根本不会变（因果性保证），算一次存起来就够了。于是推理被切成两个阶段：</p>
+<ul>
+  <li><strong>Prefill（预填充）</strong>：把输入序列<em>一次并行前向</em>算完，沿途把每层每个 token 的 K/V 全部存进 <strong>KV cache</strong>，并顺手得到第一个输出 token。耗时正比于输入长度，是<strong>算力瓶颈</strong>——你等的「首 token 延迟」（TTFT）主要就是它。</li>
+  <li><strong>Decode（解码）</strong>：此后每生成一个 token，只对<em>这一个新 token</em>做前向计算：算出它的 Q，去读缓存里全部历史 K/V 做注意力，再把它自己的 K/V 追加进缓存。每步的计算量极小，时间主要花在<strong>从显存搬运模型权重和缓存</strong>上（显存带宽瓶颈），所以逐 token 速度大致恒定——7B 级模型在一张主流推理卡上单路大约每秒几十个 token。</li>
+</ul>
+
+<figure class="fig">
+  <div class="scroller">
+  <svg viewBox="0 0 880 330" role="img" aria-label="推理分两阶段：prefill 并行处理全部输入并写入 KV cache，decode 每步只算一个新 token、读取全部缓存并追加一格">
+    <defs><marker id="a5" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="currentColor"/></marker>
+    <marker id="a5c" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="var(--cool)"/></marker></defs>
+    <line x1="30" y1="30" x2="850" y2="30" class="wire" marker-end="url(#a5)"/>
+    <text x="836" y="20" text-anchor="end" class="sm mut">真实时间 →</text>
+
+    <rect x="46" y="56" width="168" height="150" rx="10" class="box"/>
+    <text x="130" y="78" text-anchor="middle" class="b">Prefill</text>
+    <text x="130" y="96" text-anchor="middle" class="sm mut">整段输入一次并行前向</text>
+    <g>
+      <rect x="70" y="108" width="56" height="20" rx="4" class="cell-g"/><text x="98" y="122" text-anchor="middle" class="sm">系统词</text>
+      <rect x="130" y="108" width="56" height="20" rx="4" class="cell-g"/><text x="158" y="122" text-anchor="middle" class="sm">历史</text>
+      <rect x="70" y="134" width="56" height="20" rx="4" class="cell-g"/><text x="98" y="148" text-anchor="middle" class="sm">请问这</text>
+      <rect x="130" y="134" width="56" height="20" rx="4" class="cell-g"/><text x="158" y="148" text-anchor="middle" class="sm">款车衣</text>
+      <rect x="70" y="160" width="56" height="20" rx="4" class="cell-g"/><text x="98" y="174" text-anchor="middle" class="sm">多少钱</text>
+      <rect x="130" y="160" width="56" height="20" rx="4" class="cell-g"/><text x="158" y="174" text-anchor="middle" class="sm">？</text>
+      <text x="130" y="198" text-anchor="middle" class="sm mut">算力瓶颈 · 耗时 ∝ 输入长度</text>
+    </g>
+    <path d="M 46 218 L 214 218" stroke="var(--hot)" stroke-width="2" fill="none"/>
+    <text x="130" y="238" text-anchor="middle" class="sm t-hot">TTFT（首 token 延迟）的大头</text>
+
+    <g>
+      <rect x="262" y="88" width="40" height="30" rx="5" class="cell-h"/><text x="282" y="108" text-anchor="middle" class="t-hot">您</text>
+      <rect x="342" y="88" width="40" height="30" rx="5" class="cell-h"/><text x="362" y="108" text-anchor="middle" class="t-hot">好</text>
+      <rect x="422" y="88" width="40" height="30" rx="5" class="cell-h"/><text x="442" y="108" text-anchor="middle" class="t-hot">，</text>
+      <rect x="502" y="88" width="40" height="30" rx="5" class="cell-h"/><text x="522" y="108" text-anchor="middle" class="t-hot">这</text>
+      <rect x="582" y="88" width="40" height="30" rx="5" class="cell-h"/><text x="602" y="108" text-anchor="middle" class="t-hot">款</text>
+      <text x="662" y="108" class="sm mut">……</text>
+      <text x="452" y="66" text-anchor="middle" class="b">Decode：每步只算 1 个新 token</text>
+      <path d="M 262 132 L 762 132" stroke="var(--cool)" stroke-width="2" fill="none"/>
+      <text x="512" y="152" text-anchor="middle" class="sm t-cool">显存带宽瓶颈 · 每 token 耗时 ≈ 恒定（几十 token/秒）</text>
+    </g>
+
+    <g>
+      <text x="46" y="272" class="b">KV cache</text>
+      <rect x="130" y="256" width="26" height="24" rx="4" class="cell-c"/><rect x="160" y="256" width="26" height="24" rx="4" class="cell-c"/><rect x="190" y="256" width="26" height="24" rx="4" class="cell-c"/><rect x="220" y="256" width="26" height="24" rx="4" class="cell-c"/><rect x="250" y="256" width="26" height="24" rx="4" class="cell-c"/><rect x="280" y="256" width="26" height="24" rx="4" class="cell-c"/>
+      <rect x="310" y="256" width="26" height="24" rx="4" class="cell-h"/><rect x="340" y="256" width="26" height="24" rx="4" class="cell-h"/><rect x="370" y="256" width="26" height="24" rx="4" class="cell-h"/><rect x="400" y="256" width="26" height="24" rx="4" class="cell-h"/><rect x="430" y="256" width="26" height="24" rx="4" class="cell-h"/>
+      <rect x="460" y="256" width="26" height="24" rx="4" class="cell-empty"/><rect x="490" y="256" width="26" height="24" rx="4" class="cell-empty"/>
+      <text x="130" y="302" class="sm mut">蓝 = prefill 一次写入的 K/V　橙 = decode 每步追加一格　虚线 = 只会向尾部生长</text>
+    </g>
+    <path d="M 226 224 C 240 244 240 244 250 252" class="wire-c" marker-end="url(#a5c)" fill="none"/>
+    <path d="M 322 252 C 300 200 288 150 284 122" class="wire-c wire-dash" fill="none" marker-end="url(#a5c)"/>
+    <text x="330" y="212" class="sm t-cool">每步：读全部缓存做注意力，</text>
+    <text x="330" y="230" class="sm t-cool">再把自己的 K/V 追加进来</text>
+  </svg>
+  </div>
+  <figcaption><b>图 5 · 一次推理的全景。</b>「输出送回输入端」的真实成本：不是重算整段，而是<b>一次增量计算 + 一次缓存追加</b>。理解了这张图，就理解了后面所有流式优化的出发点。</figcaption>
+</figure>
+
+<h3>1.6 KV cache：模型的工作记忆，也是显存账单</h3>
+<p>为什么只缓存 K 和 V、不缓存 Q？因为注意力里<em>历史 token 被别人查（K、V 反复被读），而它自己的查询（Q）用完即弃</em>——新 token 只需要自己的 Q。缓存的体积可以精确算出来：</p>
+<div class="tbl-scroll">
+<table>
+  <tr><th colspan="2">KV cache 显存账本（以 Qwen2.5-7B 为例，bf16 精度）</th></tr>
+  <tr><td>单 token 占用 = 2 (K和V) × KV 头数 4 × 头维度 128 × 层数 28 × 2 字节</td><td class="num">≈ 56 KB / token</td></tr>
+  <tr><td>4K token 上下文（约一通十几分钟的通话文本）</td><td class="num">≈ 0.22 GB</td></tr>
+  <tr><td>32K token 上下文</td><td class="num">≈ 1.8 GB</td></tr>
+  <tr><td>对比：模型权重本身（7B × 2 字节）</td><td class="num">≈ 15 GB</td></tr>
+</table>
+</div>
+<p>这份账单解释了推理服务的许多行为：为什么并发路数受显存限制、为什么长上下文贵、为什么各家推理引擎（vLLM、SGLang）都围绕 cache 做分页管理和<strong>前缀缓存（prefix caching）</strong>——两次请求只要开头的 token 序列完全相同，那段 cache 就可以直接复用，不必重新 prefill。</p>
+
+<h3>1.7 cache 的三条铁律</h3>
+<p>KV cache 本质上是一条<strong>只追加的纸带</strong>。它支持的操作只有三种，代价天差地别：</p>
+
+<figure class="fig">
+  <div class="scroller">
+  <svg viewBox="0 0 840 258" role="img" aria-label="KV cache 支持廉价的尾部追加和截断回滚，但改写中间任何一格会导致其后全部缓存作废">
+    <defs>
+      <pattern id="hatch7" width="6" height="6" patternTransform="rotate(45)" patternUnits="userSpaceOnUse"><line x1="0" y1="0" x2="0" y2="6" stroke="var(--bad)" stroke-width="1.6"/></pattern>
+      <marker id="a7" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="currentColor"/></marker>
+    </defs>
+    <text x="24" y="42" class="b">① 追加</text>
+    <g>
+      <rect x="150" y="24" width="30" height="26" rx="4" class="cell-c"/><rect x="184" y="24" width="30" height="26" rx="4" class="cell-c"/><rect x="218" y="24" width="30" height="26" rx="4" class="cell-c"/><rect x="252" y="24" width="30" height="26" rx="4" class="cell-c"/><rect x="286" y="24" width="30" height="26" rx="4" class="cell-c"/>
+      <rect x="320" y="24" width="30" height="26" rx="4" class="cell-h"/><rect x="354" y="24" width="30" height="26" rx="4" class="cell-h"/>
+      <text x="404" y="42" class="sm t-ok">✓ 天然操作，零额外代价（流式输入 / 逐 token 输出都是它）</text>
+    </g>
+    <text x="24" y="122" class="b">② 截断</text>
+    <g>
+      <rect x="150" y="104" width="30" height="26" rx="4" class="cell-c"/><rect x="184" y="104" width="30" height="26" rx="4" class="cell-c"/><rect x="218" y="104" width="30" height="26" rx="4" class="cell-c"/><rect x="252" y="104" width="30" height="26" rx="4" class="cell-c"/>
+      <line x1="290" y1="94" x2="290" y2="140" stroke="var(--hot)" stroke-width="2.5" stroke-dasharray="5 3"/>
+      <rect x="300" y="104" width="30" height="26" rx="4" class="cell-empty" opacity="0.7"/><rect x="334" y="104" width="30" height="26" rx="4" class="cell-empty" opacity="0.7"/>
+      <text x="404" y="114" class="sm t-ok">✓ 廉价回滚：把尾部指针拨回检查点即可</text>
+      <text x="404" y="134" class="sm mut">（撤回未播出的草稿 = 就是这一下）</text>
+    </g>
+    <text x="24" y="202" class="b">③ 改写中间</text>
+    <g>
+      <rect x="150" y="184" width="30" height="26" rx="4" class="cell-c"/><rect x="184" y="184" width="30" height="26" rx="4" class="cell-c"/>
+      <rect x="218" y="184" width="30" height="26" rx="4" class="cell-bad"/><text x="233" y="202" text-anchor="middle" class="sm t-bad">改</text>
+      <rect x="252" y="184" width="30" height="26" rx="4"  fill="url(#hatch7)" stroke="var(--bad)" stroke-width="1"/><rect x="286" y="184" width="30" height="26" rx="4" fill="url(#hatch7)" stroke="var(--bad)" stroke-width="1"/><rect x="320" y="184" width="30" height="26" rx="4" fill="url(#hatch7)" stroke="var(--bad)" stroke-width="1"/><rect x="354" y="184" width="30" height="26" rx="4" fill="url(#hatch7)" stroke="var(--bad)" stroke-width="1"/>
+      <text x="404" y="194" class="sm t-bad">✗ 改动点之后的全部缓存作废，必须重新 prefill</text>
+      <text x="404" y="214" class="sm mut">（ASR partial 改写前文、修改历史消息，都是这种）</text>
+    </g>
+  </svg>
+  </div>
+  <figcaption><b>图 6 · cache 的三条铁律。</b>一切流式设计的约束都从这里来：<b>追加自由，截断廉价，改中间等于重来</b>。</figcaption>
+</figure>
+
+<div class="callout">
+  <div class="ct">回到我们的系统</div>
+  <p>把我们的机制翻译到这张图上：<strong>「抢跑」</strong>= 第一个 ASR final 一到就开始 prefill + decode；<strong>「redo 全量重跑」</strong>= 现在每次修订都把整条对话重新 prefill（③ 的代价，但其实我们的合并文本是 final 级追加，本可以走 ①）；<strong>「撤回未播出的草稿」</strong>= ② 的截断，本应是廉价操作；<strong>「truncateOrAppendLastAssistant 改写历史」</strong>= 真正的 ③，好在改动点靠近序列尾部，作废的不多。上一次讨论的结论——「最合理的改动位置是 KV cache 的管理方式」——依据就是这三条铁律。另外，<strong>草稿验证</strong>还有一个漂亮的性质：把旧草稿当作待验证序列做<em>一次并行前向</em>（相当于对草稿做 prefill），就能逐位比出「新状态下模型还会不会这么说」，一致前缀直接保留——这正是推理加速领域 speculative decoding 的验证机制，成本远低于逐 token 重新生成。</p>
+</div>
+
+<!-- ================= 第二章 ================= -->
+<h2 id="ch2"><span class="chn">第二章</span>推理模型：同一台机器，另一份出厂行为</h2>
+
+<h3>2.1 先弄清模型是怎么「出厂」的</h3>
+<p>同一个架构，训练分几步，每步改变的是<em>行为</em>而不是机器：</p>
+<ul>
+  <li><strong>预训练（pretrain）</strong>：在数万亿 token 的语料上做「预测下一个 token」，得到 base 模型——它只会续写，不会对话。</li>
+  <li><strong>指令微调（SFT）</strong>：用「问题 → 好回答」样本教它按对话格式作答，得到 instruct 模型——我们平时调的 API 就是它。</li>
+  <li><strong>偏好对齐（RLHF / DPO）</strong>：用人类偏好或规则奖励进一步塑形（更有用、更安全、风格统一）。</li>
+</ul>
+<p>注意：这三步<strong>没有改变第一章的任何机理</strong>。同一个前向、同一个自回归循环、同一份 KV cache。</p>
+
+<h3>2.2 推理模型：被训练出来的「先想后答」</h3>
+<p>所谓推理模型（OpenAI o 系列、DeepSeek-R1、Qwen 的 thinking 模式），<strong>不是一种新架构，而是一种被强化学习训练出来的输出协议</strong>：模型在给出可见答案之前，先生成一段包在 <span class="tok">&lt;think&gt;…&lt;/think&gt;</span> 里的长思考——推演、验算、自我纠错——然后才输出答案。训练方法（以 R1 为代表）是在有<em>可验证答案</em>的任务（数学、代码）上做强化学习：答案对了，整条思考轨迹被强化；错了被抑制。「先想后答」是这样长出来的习惯，而非写死的流程。</p>
+<p>机理层面只有一件事需要记住：<strong>思考 token 就是普通 token</strong>。它们同样逐个走 decode 循环、同样占上下文窗口和 KV cache、同样按 token 计费——只是约定俗成地不展示给用户。</p>
+
+<h3>2.3 代价：第一个「可见」字之前的隐形时间</h3>
+
+<figure class="fig">
+  <div class="scroller">
+  <svg viewBox="0 0 860 232" role="img" aria-label="instruct 模型与推理模型的输出时间线对比：推理模型在可见答案前要先逐 token 生成大量隐藏的思考 token，首个可见字大幅推迟">
+    <defs><marker id="a9" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="currentColor"/></marker></defs>
+    <line x1="30" y1="28" x2="830" y2="28" class="wire" marker-end="url(#a9)"/>
+    <text x="816" y="18" text-anchor="end" class="sm mut">时间 →</text>
+
+    <text x="30" y="72" class="b">Instruct 模型</text>
+    <g>
+      <rect x="170" y="54" width="56" height="28" rx="5" class="cell-g"/><text x="198" y="73" text-anchor="middle" class="sm">prefill</text>
+      <rect x="232" y="54" width="34" height="28" rx="5" class="cell-h"/><text x="249" y="73" text-anchor="middle" class="sm">您</text>
+      <rect x="270" y="54" width="34" height="28" rx="5" class="cell-h"/><text x="287" y="73" text-anchor="middle" class="sm">好</text>
+      <rect x="308" y="54" width="120" height="28" rx="5" class="cell-h"/><text x="368" y="73" text-anchor="middle" class="sm">…答案继续…</text>
+      <line x1="249" y1="92" x2="249" y2="110" stroke="var(--ok)" stroke-width="2"/>
+      <text x="258" y="108" class="sm t-ok">首个可见字 ≈ 0.3 s</text>
+    </g>
+
+    <text x="30" y="164" class="b">推理模型</text>
+    <g>
+      <rect x="170" y="146" width="56" height="28" rx="5" class="cell-g"/><text x="198" y="165" text-anchor="middle" class="sm">prefill</text>
+      <rect x="232" y="146" width="330" height="28" rx="5" class="cell-empty"/>
+      <text x="397" y="165" text-anchor="middle" class="sm mut">&lt;think&gt; …隐藏思考 500 个 token（照样逐个生成）… &lt;/think&gt;</text>
+      <rect x="568" y="146" width="34" height="28" rx="5" class="cell-h"/><text x="585" y="165" text-anchor="middle" class="sm">您</text>
+      <rect x="606" y="146" width="130" height="28" rx="5" class="cell-h"/><text x="671" y="165" text-anchor="middle" class="sm">…答案…</text>
+      <line x1="585" y1="184" x2="585" y2="202" stroke="var(--bad)" stroke-width="2"/>
+      <text x="594" y="200" class="sm t-bad">首个可见字 ≈ 8.6 s（60 token/秒 计）</text>
+    </g>
+  </svg>
+  </div>
+  <figcaption><b>图 7 · 同一台机器，两种输出协议。</b>思考 token 与答案 token 走完全相同的 decode 循环；差别只在「哪些给人看」。对文本场景，8 秒换更高的正确率常常划算；对语音场景，这是致命的。</figcaption>
+</figure>
+
+<p>还有一个容易踩的坑：多轮对话时，<strong>上一轮的思考段通常会从历史里删掉</strong>（R1 等模型的对话模板明确如此）。对照 1.7 节——从历史中间删一段 = 改写中间 = 其后 cache 全部作废。推理模型在多轮场景下 prefix caching 命中率差，根源在此。</p>
+
+<h3>2.4 折中形态与「思考的时间重排」</h3>
+<p>2025 年后的主流是<strong>混合模式</strong>：同一个模型可开可关思考（Qwen3 的 thinking 开关、gpt-realtime 的可调 reasoning effort），或者限制思考预算（思考 token 数上限）。而研究前沿在做的事情，本质上是<strong>把这段隐形时间从「答前」挪走</strong>：</p>
+<ul>
+  <li><strong>SHANKS</strong>：趁用户还在说话时做思考（听的空档 = 免费的思考时间）；</li>
+  <li><strong>STITCH</strong>：趁 TTS 播上一句时想下一句（说的时间 = 免费的思考时间）；</li>
+  <li><strong>LTS-VoiceAgent</strong>：后台一个 Thinker 持续维护结构化状态，前台 Speaker 直接取用。</li>
+</ul>
+
+<div class="callout">
+  <div class="ct">回到我们的系统</div>
+  <p>我们的「hold 只挂起 TTS、LLM 后台继续跑」正是同一个思想的工程版：<strong>用户说话的时间被拿来白嫖计算</strong>。差别在于我们后台跑的是「答案草稿」，SHANKS 们后台跑的是「思考」。对客服场景的直接推论：主对话模型应当用<strong>不思考或小预算思考</strong>的模式保住响应速度；真需要深度推理的环节（复杂业务判定），学 LTS 挂到后台去，别挡在「第一个字」前面。</p>
+</div>
+
+<!-- ================= 第三章 ================= -->
+<h2 id="ch3"><span class="chn">第三章</span>语音模型：当时间轴变成物理的</h2>
+
+<h3>3.1 声音怎么变成 token：神经编解码器</h3>
+<p>文本天生是离散的，声音不是——16kHz 采样的音频每秒 1.6 万个连续数值，没法直接当 token。解决方案是<strong>神经音频编解码器（neural audio codec）</strong>：编码器把波形压成低帧率的<strong>离散 token 网格</strong>，解码器再把 token 还原成波形。以 Moshi 的 Mimi 为例：每秒 12.5 帧（一帧 80ms），每帧用 8 个码本（RVQ，残差量化：第 1 个码本编「说了什么」——语义，其余 7 个逐层补「听起来怎样」——音色、韵律、噪声），即每秒 100 个 token 表示一路语音。CosyVoice 2 的做法类似但更简：每秒 25 个语义 token，声学细节交给后端的流匹配声码器。</p>
+
+<figure class="fig">
+  <div class="scroller">
+  <svg viewBox="0 0 860 250" role="img" aria-label="神经编解码器把连续波形编码为每帧多个码本的离散 token 网格，解码器再还原成波形">
+    <defs><marker id="a10" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="currentColor"/></marker></defs>
+    <polyline points="30,120 38,96 46,140 54,88 62,150 70,104 78,132 86,96 94,142 102,110 110,126 118,100 126,138 134,114" class="wire" />
+    <text x="82" y="176" text-anchor="middle" class="sm mut">波形 16–24kHz</text>
+    <line x1="142" y1="118" x2="172" y2="118" class="wire" marker-end="url(#a10)"/>
+    <rect x="176" y="94" width="92" height="48" rx="8" class="box"/>
+    <text x="222" y="123" text-anchor="middle">编码器</text>
+    <line x1="272" y1="118" x2="302" y2="118" class="wire" marker-end="url(#a10)"/>
+    <g>
+      <text x="318" y="46" class="sm mut">码本</text>
+      <text x="318" y="70" class="sm t-hot">1 语义</text>
+      <text x="318" y="94" class="sm mut">2 声学</text>
+      <text x="318" y="118" class="sm mut">3</text>
+      <text x="318" y="142" class="sm mut">…</text>
+      <text x="318" y="166" class="sm mut">8</text>
+      <g>
+        <rect x="370" y="56" width="24" height="18" rx="3" class="cell-h"/><rect x="398" y="56" width="24" height="18" rx="3" class="cell-h"/><rect x="426" y="56" width="24" height="18" rx="3" class="cell-h"/><rect x="454" y="56" width="24" height="18" rx="3" class="cell-h"/><rect x="482" y="56" width="24" height="18" rx="3" class="cell-h"/><rect x="510" y="56" width="24" height="18" rx="3" class="cell-h"/><rect x="538" y="56" width="24" height="18" rx="3" class="cell-h"/><rect x="566" y="56" width="24" height="18" rx="3" class="cell-h"/>
+        <rect x="370" y="80" width="24" height="18" rx="3" class="cell-c"/><rect x="398" y="80" width="24" height="18" rx="3" class="cell-c"/><rect x="426" y="80" width="24" height="18" rx="3" class="cell-c"/><rect x="454" y="80" width="24" height="18" rx="3" class="cell-c"/><rect x="482" y="80" width="24" height="18" rx="3" class="cell-c"/><rect x="510" y="80" width="24" height="18" rx="3" class="cell-c"/><rect x="538" y="80" width="24" height="18" rx="3" class="cell-c"/><rect x="566" y="80" width="24" height="18" rx="3" class="cell-c"/>
+        <rect x="370" y="104" width="24" height="18" rx="3" class="cell-c"/><rect x="398" y="104" width="24" height="18" rx="3" class="cell-c"/><rect x="426" y="104" width="24" height="18" rx="3" class="cell-c"/><rect x="454" y="104" width="24" height="18" rx="3" class="cell-c"/><rect x="482" y="104" width="24" height="18" rx="3" class="cell-c"/><rect x="510" y="104" width="24" height="18" rx="3" class="cell-c"/><rect x="538" y="104" width="24" height="18" rx="3" class="cell-c"/><rect x="566" y="104" width="24" height="18" rx="3" class="cell-c"/>
+        <rect x="370" y="128" width="24" height="18" rx="3" class="cell-c" opacity="0.55"/><rect x="398" y="128" width="24" height="18" rx="3" class="cell-c" opacity="0.55"/><rect x="426" y="128" width="24" height="18" rx="3" class="cell-c" opacity="0.55"/><rect x="454" y="128" width="24" height="18" rx="3" class="cell-c" opacity="0.55"/><rect x="482" y="128" width="24" height="18" rx="3" class="cell-c" opacity="0.55"/><rect x="510" y="128" width="24" height="18" rx="3" class="cell-c" opacity="0.55"/><rect x="538" y="128" width="24" height="18" rx="3" class="cell-c" opacity="0.55"/><rect x="566" y="128" width="24" height="18" rx="3" class="cell-c" opacity="0.55"/>
+        <rect x="370" y="152" width="24" height="18" rx="3" class="cell-c" opacity="0.4"/><rect x="398" y="152" width="24" height="18" rx="3" class="cell-c" opacity="0.4"/><rect x="426" y="152" width="24" height="18" rx="3" class="cell-c" opacity="0.4"/><rect x="454" y="152" width="24" height="18" rx="3" class="cell-c" opacity="0.4"/><rect x="482" y="152" width="24" height="18" rx="3" class="cell-c" opacity="0.4"/><rect x="510" y="152" width="24" height="18" rx="3" class="cell-c" opacity="0.4"/><rect x="538" y="152" width="24" height="18" rx="3" class="cell-c" opacity="0.4"/><rect x="566" y="152" width="24" height="18" rx="3" class="cell-c" opacity="0.4"/>
+      </g>
+      <text x="480" y="196" text-anchor="middle" class="sm mut">1 帧 = 80ms · 每秒 12.5 帧 × 8 码本 = 100 token（Mimi）</text>
+    </g>
+    <line x1="600" y1="118" x2="630" y2="118" class="wire" marker-end="url(#a10)"/>
+    <rect x="634" y="94" width="92" height="48" rx="8" class="box"/>
+    <text x="680" y="123" text-anchor="middle">解码器</text>
+    <line x1="730" y1="118" x2="758" y2="118" class="wire" marker-end="url(#a10)"/>
+    <polyline points="762,120 770,100 778,136 786,92 794,144 802,106 810,130 818,102 826,138 834,116" class="wire"/>
+  </svg>
+  </div>
+  <figcaption><b>图 8 · 声音的 token 化。</b>过了编码器，语音就变成了「另一种词表的整数序列」，第一章的全部机理（自回归、KV cache）原样适用。代价是序列很长：朗读时文本每秒约 4–6 个 token，语音 token 每秒 25–100 个，同一句话在音频域长一到二十倍。</figcaption>
+</figure>
+
+<h3>3.2 三种接法：文本站在哪里</h3>
+<p>「语音对话模型」不是一种东西，而是三种架构，本质区别是<strong>文本在系统中的位置</strong>——它决定了推理能力、可控性和延迟的分配：</p>
+
+<figure class="fig">
+  <div class="scroller">
+  <svg viewBox="0 0 880 430" role="img" aria-label="三种语音对话架构对比：级联式的文本在模块之间、Thinker-Talker 的文本在模型内部作脚手架、全双工双流没有独立的 ASR 与 TTS">
+    <defs><marker id="a11" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="currentColor"/></marker></defs>
+    <text x="24" y="32" class="b">A · 级联（我们现在）</text>
+    <g>
+      <rect x="24" y="48" width="76" height="40" rx="8" class="box-soft"/><text x="62" y="73" text-anchor="middle" class="sm">音频入</text>
+      <line x1="100" y1="68" x2="126" y2="68" class="wire" marker-end="url(#a11)"/>
+      <rect x="130" y="48" width="80" height="40" rx="8" class="box"/><text x="170" y="73" text-anchor="middle">ASR</text>
+      <line x1="210" y1="68" x2="252" y2="68" class="wire" marker-end="url(#a11)"/>
+      <text x="231" y="58" text-anchor="middle" class="sm t-hot b">文本</text>
+      <rect x="256" y="48" width="80" height="40" rx="8" class="box"/><text x="296" y="73" text-anchor="middle">LLM</text>
+      <line x1="336" y1="68" x2="378" y2="68" class="wire" marker-end="url(#a11)"/>
+      <text x="357" y="58" text-anchor="middle" class="sm t-hot b">文本</text>
+      <rect x="382" y="48" width="80" height="40" rx="8" class="box"/><text x="422" y="73" text-anchor="middle">TTS</text>
+      <line x1="462" y1="68" x2="488" y2="68" class="wire" marker-end="url(#a11)"/>
+      <rect x="492" y="48" width="76" height="40" rx="8" class="box-soft"/><text x="530" y="73" text-anchor="middle" class="sm">音频出</text>
+      <text x="596" y="60" class="sm mut">文本是模块之间的接口：</text>
+      <text x="596" y="80" class="sm mut">RAG / 工具 / 流程随便插，延迟逐段累加</text>
+    </g>
+
+    <text x="24" y="160" class="b">B · 半端到端 / Thinker–Talker（Qwen3-Omni、Freeze-Omni）</text>
+    <g>
+      <rect x="24" y="176" width="76" height="40" rx="8" class="box-soft"/><text x="62" y="201" text-anchor="middle" class="sm">音频入</text>
+      <line x1="100" y1="196" x2="126" y2="196" class="wire" marker-end="url(#a11)"/>
+      <rect x="130" y="176" width="96" height="40" rx="8" class="box"/><text x="178" y="201" text-anchor="middle" class="sm">音频编码器</text>
+      <line x1="226" y1="196" x2="264" y2="196" class="wire" marker-end="url(#a11)"/>
+      <text x="245" y="186" text-anchor="middle" class="m mut">向量</text>
+      <rect x="268" y="170" width="180" height="52" rx="8" class="box" stroke="var(--hot)" stroke-width="2"/>
+      <text x="358" y="190" text-anchor="middle" class="sm b">Thinker（LLM）</text>
+      <text x="358" y="210" text-anchor="middle" class="sm t-hot">内部照常生成文本</text>
+      <line x1="448" y1="196" x2="486" y2="196" class="wire" marker-end="url(#a11)"/>
+      <text x="467" y="186" text-anchor="middle" class="m mut">隐状态</text>
+      <rect x="490" y="176" width="86" height="40" rx="8" class="box"/><text x="533" y="201" text-anchor="middle" class="sm">Talker</text>
+      <line x1="576" y1="196" x2="606" y2="196" class="wire" marker-end="url(#a11)"/>
+      <text x="591" y="186" text-anchor="middle" class="sm mut"></text>
+      <rect x="610" y="176" width="96" height="40" rx="8" class="box"/><text x="658" y="201" text-anchor="middle" class="sm">codec 解码</text>
+      <line x1="706" y1="196" x2="732" y2="196" class="wire" marker-end="url(#a11)"/>
+      <rect x="736" y="176" width="76" height="40" rx="8" class="box-soft"/><text x="774" y="201" text-anchor="middle" class="sm">音频出</text>
+      <text x="130" y="248" class="sm mut">文本退到模型内部作脚手架：大脑还是文本 LLM（智力保住），嘴换成流式 audio token（首包 200ms 级）</text>
+    </g>
+
+    <text x="24" y="308" class="b">C · 全双工双流（Moshi、豆包 Seeduplex）</text>
+    <g>
+      <rect x="24" y="330" width="130" height="34" rx="8" class="box-soft"/><text x="89" y="352" text-anchor="middle" class="sm">用户音频帧流</text>
+      <rect x="24" y="374" width="130" height="34" rx="8" class="box-soft"/><text x="89" y="396" text-anchor="middle" class="sm">模型自身帧流</text>
+      <line x1="154" y1="347" x2="196" y2="358" class="wire" marker-end="url(#a11)"/>
+      <line x1="154" y1="391" x2="196" y2="380" class="wire" marker-end="url(#a11)"/>
+      <rect x="200" y="336" width="200" height="66" rx="10" class="box" stroke="var(--hot)" stroke-width="2"/>
+      <text x="300" y="362" text-anchor="middle" class="sm b">单一模型 · 每 80ms 一帧</text>
+      <text x="300" y="384" text-anchor="middle" class="sm mut">同时消费两路流</text>
+      <line x1="400" y1="369" x2="438" y2="369" class="wire" marker-end="url(#a11)"/>
+      <rect x="442" y="336" width="252" height="66" rx="10" class="box-soft"/>
+      <text x="568" y="358" text-anchor="middle" class="sm">每帧输出：<tspan class="t-hot b">1 个文本 token（内心独白）</tspan></text>
+      <text x="568" y="380" text-anchor="middle" class="sm">+ 8 个 audio token（自己的声音）</text>
+      <path d="M 568 402 C 568 424 89 430 89 412" class="wire-dash wire" fill="none" marker-end="url(#a11)"/>
+      <text x="712" y="358" class="sm mut">没有独立的</text>
+      <text x="712" y="378" class="sm mut">ASR 和 TTS</text>
+    </g>
+  </svg>
+  </div>
+  <figcaption><b>图 9 · 三种架构，一条主线：文本站在哪。</b>A 在模块之间（接口），B 在模型内部（脚手架），C 压缩成逐帧的「内心独白」。<b>没有一种是「无文本」的</b>——Moshi 论文的消融实验里，去掉内心独白，口语问答准确率跌到三分之一。「端到端」端掉的是模块边界和接口延迟，不是文本本身。</figcaption>
+</figure>
+
+<h3>3.3 全双工的一帧：沉默也是输出</h3>
+<p>C 类模型把对话建成<strong>两条时间对齐的 token 流</strong>：用户流（听到什么）和模型流（说什么）。每 80ms 一拍，模型无条件地执行一步：读入两条流到目前为止的全部内容，输出自己这一帧——可能是语音，也可能是「沉默 token」。于是第一章的自回归循环获得了一个新性质：<strong>循环节拍不再由计算速度决定，而是被物理时间锁死</strong>。</p>
+
+<figure class="fig">
+  <div class="scroller">
+  <svg viewBox="0 0 880 300" role="img" aria-label="全双工模型的帧级时间线：用户流与模型流每 80ms 对齐推进，模型说话时用户插话，模型在一两帧内转为沉默 token 实现打断">
+    <defs><marker id="a12" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="currentColor"/></marker></defs>
+    <line x1="80" y1="34" x2="850" y2="34" class="wire" marker-end="url(#a12)"/>
+    <text x="836" y="24" text-anchor="end" class="sm mut">物理时间 →</text>
+    <line x1="118" y1="28" x2="118" y2="40" class="wire"/><line x1="156" y1="28" x2="156" y2="40" class="wire"/>
+    <text x="137" y="54" text-anchor="middle" class="sm mut">80ms</text>
+
+    <text x="24" y="106" class="b sm">用户流</text>
+    <g>
+      <rect x="80" y="86" width="34" height="30" rx="4" class="cell-c"/><rect x="118" y="86" width="34" height="30" rx="4" class="cell-c"/><rect x="156" y="86" width="34" height="30" rx="4" class="cell-c"/><rect x="194" y="86" width="34" height="30" rx="4" class="cell-c"/><rect x="232" y="86" width="34" height="30" rx="4" class="cell-c"/><rect x="270" y="86" width="34" height="30" rx="4" class="cell-c"/>
+      <rect x="308" y="86" width="34" height="30" rx="4" class="cell-empty"/><rect x="346" y="86" width="34" height="30" rx="4" class="cell-empty"/><rect x="384" y="86" width="34" height="30" rx="4" class="cell-empty"/><rect x="422" y="86" width="34" height="30" rx="4" class="cell-empty"/><rect x="460" y="86" width="34" height="30" rx="4" class="cell-empty"/>
+      <rect x="498" y="86" width="34" height="30" rx="4" class="cell-c"/><rect x="536" y="86" width="34" height="30" rx="4" class="cell-c"/><rect x="574" y="86" width="34" height="30" rx="4" class="cell-c"/><rect x="612" y="86" width="34" height="30" rx="4" class="cell-empty"/><rect x="650" y="86" width="34" height="30" rx="4" class="cell-empty"/>
+      <text x="192" y="76" class="sm t-cool">“这个多少钱……”</text>
+      <text x="384" y="76" class="sm mut">（安静）</text>
+      <text x="536" y="76" class="sm t-cool">“等等我还想问——”</text>
+    </g>
+
+    <text x="24" y="186" class="b sm">模型流</text>
+    <g>
+      <rect x="80" y="166" width="34" height="30" rx="4" class="cell-empty"/><rect x="118" y="166" width="34" height="30" rx="4" class="cell-empty"/><rect x="156" y="166" width="34" height="30" rx="4" class="cell-empty"/><rect x="194" y="166" width="34" height="30" rx="4" class="cell-empty"/><rect x="232" y="166" width="34" height="30" rx="4" class="cell-empty"/><rect x="270" y="166" width="34" height="30" rx="4" class="cell-empty"/>
+      <rect x="308" y="166" width="34" height="30" rx="4" class="cell-h"/><rect x="346" y="166" width="34" height="30" rx="4" class="cell-h"/><rect x="384" y="166" width="34" height="30" rx="4" class="cell-h"/><rect x="422" y="166" width="34" height="30" rx="4" class="cell-h"/><rect x="460" y="166" width="34" height="30" rx="4" class="cell-h"/><rect x="498" y="166" width="34" height="30" rx="4" class="cell-h"/><rect x="536" y="166" width="34" height="30" rx="4" class="cell-h"/>
+      <rect x="574" y="166" width="34" height="30" rx="4" class="cell-empty"/><rect x="612" y="166" width="34" height="30" rx="4" class="cell-empty"/><rect x="650" y="166" width="34" height="30" rx="4" class="cell-empty"/>
+      <text x="192" y="222" class="sm mut">听（每帧输出沉默 token）</text>
+      <text x="420" y="222" class="sm t-hot">答（每帧 1 文本 + 8 音频 token）</text>
+      <line x1="556" y1="140" x2="576" y2="162" class="wire-h" marker-end="url(#a12)"/>
+      <text x="590" y="244" class="sm t-hot">用户插话 1–2 帧后</text>
+      <text x="590" y="262" class="sm t-hot">模型「决定」闭嘴 —— 打断不是规则，是预测</text>
+    </g>
+    <text x="80" y="288" class="sm mut">硬约束：每帧全部计算必须在 80ms 内完成（RTF &lt; 1），否则声音断流 —— 模型不能「想久一点」。</text>
+  </svg>
+  </div>
+  <figcaption><b>图 10 · 全双工的帧循环。</b>虚线格 = 沉默 token（也是每帧必须输出的预测）。打断、抢话、附和不再是外部 VAD 规则，而是模型对「下一帧该不该出声」的预测——我们的整个 asr-sentence-merger 状态机，在这里被吸收进了模型权重。</figcaption>
+</figure>
+
+<h3>3.4 与文本 / 推理模型的机理对照</h3>
+<p><strong>不变的</strong>：自回归循环、因果注意力、KV cache 三铁律，全部原样成立——audio token 和文本 token 在机器眼里没有区别。<strong>变了的</strong>有三条：</p>
+<ul>
+  <li><strong>节拍被物理时间锁死</strong>：文本模型慢点就慢点，语音模型每帧必须在 80ms 内算完（RTF&lt;1），「多想一会儿」不再是选项——这就是推理模型的长思考与语音实时性冲突的机理根源。</li>
+  <li><strong>每帧输出多个 token</strong>：8 个码本一拍要出 8 个 token，为此引入小号的「深度 Transformer」在帧内快速逐码本生成（Moshi 的 RQ-Transformer、Qwen3-Omni Talker 的多码本方案）。</li>
+  <li><strong>修订窗口只剩「未播出的缓冲」</strong>：文本界面上你可以整段替换答案，声音播出去就收不回。全双工模型干脆不产生「草稿」——每帧临场决定；而级联系统（我们）保留草稿，用提交管理控制哪些能撤回。两种哲学，同一条物理约束。</li>
+</ul>
+
+<div class="callout">
+  <div class="ct">回到我们的系统</div>
+  <p>这也解释了调研阶段的那个结论为什么成立：客服场景要接 RAG、查订单、走流程，这些能力长在<strong>文本</strong>上；所以合理路径不是跳到 C（把业务逻辑塞进帧级模型），而是让 A 逐步吸收 B/C 的机理——先用 CosyVoice 2 的双流接口把「LLM token 流 → 语音」的衔接压到 150ms 首包（B 的嘴），再用控制 token 训练让 LLM 自己输出「说/等/停」的决策（C 的节奏感，DuplexCascade 证明 8 卡 5 小时可达）。</p>
+</div>
+
+<!-- ================= 第四章 ================= -->
+<h2 id="ch4"><span class="chn">第四章</span>对照总表与我们的落点</h2>
+
+<h3>4.1 三种模型一页对照</h3>
+<div class="tbl-scroll">
+<table>
+  <tr><th></th><th>文本 instruct 模型</th><th>推理模型</th><th>语音对话模型（B/C 类）</th></tr>
+  <tr><td><b>架构</b></td><td colspan="2" style="text-align:center">同一套 Transformer 解码器（差别只在训练出的行为）</td><td>同一套 + 音频编码器 / Talker / codec（C 类再加双流）</td></tr>
+  <tr><td><b>输出协议</b></td><td>直接答案</td><td><span class="tok">&lt;think&gt;</span> 隐藏思考 + 答案</td><td>audio token（B 类文本先行；C 类每帧文本+音频）</td></tr>
+  <tr><td><b>序列速率</b></td><td>按需，几十 token/秒</td><td>同左，但答案前多几百上千 token</td><td>被锁定：25–100 token/秒·每路</td></tr>
+  <tr><td><b>延迟结构</b></td><td>TTFT + 逐 token</td><td>TTFT + 隐形思考段 + 逐 token</td><td>首包 150–250ms，之后必须持续跟上实时</td></tr>
+  <tr><td><b>修订可能性</b></td><td>界面上可整段替换</td><td>同左</td><td>只有未播出缓冲可撤回；播出即承诺</td></tr>
+  <tr><td><b>典型代表</b></td><td>Qwen2.5-Instruct、GPT-4o</td><td>o 系列、DeepSeek-R1、Qwen3-thinking</td><td>Qwen3-Omni、Moshi、豆包 Seeduplex、gpt-realtime</td></tr>
+  <tr><td><b>对我们的意义</b></td><td>现役主力，将学会节奏控制 token</td><td>放后台（LTS 式 Thinker），不挡首字</td><td>Phase 2 的嘴；大脑仍是文本</td></tr>
+</table>
+</div>
+
+<h3>4.2 我们的机制在图上的坐标</h3>
+<div class="tbl-scroll">
+<table>
+  <tr><th>我们的工程机制</th><th>机理层的本质（图号）</th><th>升级方向</th></tr>
+  <tr><td>ASR final 抢跑 LLM</td><td>提前开始 prefill + decode（图 5）</td><td>final 级流式 prefill，边听边建缓存</td></tr>
+  <tr><td>hold 挂起 TTS、LLM 继续跑</td><td>把用户说话时间用作免费计算（图 7 的时间重排）</td><td>保持；后台可再挂一个 Thinker</td></tr>
+  <tr><td>redo：cancel + 全量重跑</td><td>作废整段、重新 prefill（图 6-③ 的代价）</td><td>草稿验证-续写：一次并行前向验证旧草稿，从分歧点截断续写（图 6-② + speculative 验证）</td></tr>
+  <tr><td>语义一致性检查小模型</td><td>用外部模型近似「草稿还成立吗」</td><td>由主模型逐 token 精确回答（验证即答案）</td></tr>
+  <tr><td>预打断 / 打断过滤器</td><td>外部的「下一帧该不该出声」预测（图 10）</td><td>并入控制 token，让主模型原生输出</td></tr>
+  <tr><td>三级 TTS 队列 + 历史截断</td><td>提交管理：spoken 段=不可截断前缀（图 6）</td><td>保留——这是所有架构共同的物理约束</td></tr>
+</table>
+</div>
+
+<h3>4.3 术语速查</h3>
+<div class="tbl-scroll">
+<table>
+  <tr><th style="width:11em">术语</th><th>一句话</th></tr>
+  <tr><td>Token / 词表</td><td>模型的原子单位；文本、音频都先离散化成词表编号</td></tr>
+  <tr><td>Embedding</td><td>token id → 高维向量的查表，进入模型后的通用形态</td></tr>
+  <tr><td>自回归（AR）</td><td>每步预测下一个 token，采样后接回输入，循环至 EOS</td></tr>
+  <tr><td>Q / K / V</td><td>注意力的查询 / 索引 / 内容；历史的 K、V 被反复读，Q 用完即弃</td></tr>
+  <tr><td>因果掩码</td><td>只许看过去——并行 prefill 和流式追加输入的数学前提</td></tr>
+  <tr><td>Prefill / TTFT</td><td>输入段一次并行前向并写缓存；首 token 延迟的大头，算力瓶颈</td></tr>
+  <tr><td>Decode / TPOT</td><td>逐 token 生成阶段；每 token 耗时（显存带宽瓶颈）</td></tr>
+  <tr><td>KV cache</td><td>历史 K/V 的缓存；只支持追加与截断，改中间即作废后缀</td></tr>
+  <tr><td>Prefix caching</td><td>相同前缀的请求复用缓存，免重复 prefill</td></tr>
+  <tr><td>Speculative 验证</td><td>把候选序列一次并行前向，逐位核对模型是否认可——草稿修订的机理基础</td></tr>
+  <tr><td>SFT / RLHF</td><td>指令微调 / 偏好强化——改变行为，不改机器</td></tr>
+  <tr><td>CoT / think 段</td><td>答案前的思考 token；普通 token，占时间占缓存，只是不展示</td></tr>
+  <tr><td>Neural codec / RVQ</td><td>波形 ↔ 离散 token 网格；多码本分层编码语义与声学</td></tr>
+  <tr><td>帧率 / RTF</td><td>每秒帧数（Mimi 12.5Hz）；实时率&lt;1 = 每帧算得比播得快</td></tr>
+  <tr><td>全双工 / 双流</td><td>用户流与模型流时间对齐同时建模；沉默也是每帧输出</td></tr>
+  <tr><td>Inner Monologue</td><td>音频 token 前先出对齐的文本 token 作脚手架；「端到端 ≠ 无文本」</td></tr>
+</table>
+</div>
+
+<h3>4.4 延伸阅读</h3>
+<ul>
+  <li>动手层面：Karpathy 的 <a href="https://github.com/karpathy/nanoGPT">nanoGPT</a>（几百行代码从零实现第一章的一切）与视频课 <a href="https://www.youtube.com/watch?v=kCc8FmEb1nY">Let's build GPT</a>；</li>
+  <li>推理系统：<a href="https://docs.vllm.ai/">vLLM 文档</a>（PagedAttention、prefix caching 的工程实现）；</li>
+  <li>语音方向：<a href="https://arxiv.org/abs/2410.00037">Moshi 论文</a>（全双工与 Inner Monologue 的原始出处）、<a href="https://arxiv.org/abs/2509.17765">Qwen3-Omni 技术报告</a>（Thinker–Talker）、<a href="https://fun-audio-llm.github.io/cosyvoice2/">CosyVoice 2</a>（双向流式 TTS）；</li>
+  <li>与我们路线直接相关：<a href="https://arxiv.org/abs/2506.15556">PredGen</a>（输入期投机）、<a href="https://www.alphaxiv.org/abs/2603.09180">DuplexCascade</a>（控制 token 训练配方）、<a href="https://arxiv.org/abs/2606.19453">全双工综述</a>（L0–L3 分层）。</li>
+</ul>
+
+<p class="fin">本讲义配合 2026-08-19 的调研报告与「四层介入点」讨论阅读；图中数值除标注「示意」外均出自公开论文或官方文档。</p>
+
+</div>
