@@ -454,6 +454,13 @@
 <h2 id="s6"><span class="chn">第六节</span>基座、数据与算力</h2>
 
 <h3>6.1 候选基座</h3>
+
+<p>先分清两个词：图 1 顶上那一行是<strong>基座</strong>（base model，底座模型），不是实验里的<strong>基线</strong>（baseline，对照组）。基座是研究线在其上做后训练的模型；三条研究线都不是从零训的，而是站在某个基座上做 LoRA 或后训练。</p>
+
+<p>一个模型要能承载「边听边想」的实验，必须已经具备四样东西：<b>①流式音频输入</b>——用户的声音逐帧/逐块进模型，不等说完；<b>②时间对齐的多路流</b>——用户音频、助手文本、助手音频在同一时间轴上并行（或按块交织），助手的文本流就是思考可以放置的位置；<b>③「说或不说」的状态机制</b>——每帧/每块决定输出语音还是静音/状态 token，打断、附和、停顿处理都长在这里；<b>④用双通道对齐对话数据训出的轮转行为</b>。这四样合起来就是「全双工能力」，成本极高：Moshi 预训练 700 万小时音频，DuplexSLA 50 万小时继续预训练 + 5 万小时后训练。所以<strong>基座解决的是「怎么成为全双工」，研究线解决的是「全双工之后怎么想」</strong>——两个层次，这是基座行不计入三条研究线的原因。</p>
+
+<p><strong>Moshi</strong>是起点：把用户音频和自己的音频编成两条并行 token 流，中间夹一条不播放的文本流（内心独白）作语义脚手架，每 80 毫秒一帧同时读写——<b>那条文本流正是后来所有「边听边想」研究放思考的地方</b>，RetroThinker 的推理链与 <code>[✔]/[✘]</code> 就写在这里。问题是骨干弱（Llama Questions 21%，GLM-4-Voice 骨干为 46%）、中文弱，且两年没有 Moshi 2。<strong>PersonaPlex</strong>是 NVIDIA 在同一架构上的升级替代：用真人 + 合成混合数据重训对话动态（89.1% 对 Moshi 的 71.8%），延迟 0.17 秒，量化后 8GB 显存可跑，训练代码开放——RetroThinker 配方可原样搬上去；短板是 pause 场景 22%，恰是「边听边想」要处理的时刻，故作显式跟踪项。<strong>DuplexSLA</strong>把第三条通道从文本升级成<b>动作</b>：听的同时并行输出规划文本与工具调用（工具调用延迟 0.6 秒，级联的四分之一），最接近具身形态，并附带停顿/打断/附和/工具四类评测集；但训练规模不可复现、权重待确认，故参照多于可用。<strong>BayLing-Duplex</strong>走另一条路：不做原生多流，而是把三路流按 0.8 秒块<b>交织进一条普通序列</b>，加 4 个状态 token，用标准 LLM 训练栈就把轮次制的 GLM-4-Voice 改成全双工，40 万合成样本即达 92% 轮转、100% 打断；骨干强、中文好，代价是块粒度粗一个量级，适合应用迁移、不适合精细开口研究。</p>
+
 <div class="tbl-scroll">
 <table>
   <tr><th>模型</th><th>骨干 / 时间粒度</th><th>开放程度</th><th>用途判断</th></tr>
@@ -465,6 +472,17 @@
   <tr><td><a href="https://www.alphaxiv.org/abs/2609.14005">StepAudio 3</a></td><td>MoE 196B / 320 ms 块</td><td>未见开放权重</td><td>设计参照与 API 对标，非基座候选</td></tr>
 </table>
 </div>
+<div class="tbl-scroll">
+<table>
+  <tr><th>差异轴</th><th>Moshi / PersonaPlex</th><th>DuplexSLA</th><th>BayLing-Duplex</th></tr>
+  <tr><td>时间粒度</td><td class="num">80 ms 帧</td><td class="num">160 ms 块</td><td class="num">800 ms 块</td></tr>
+  <tr><td>骨干与语言</td><td>Helium 7B，英文，推理弱</td><td>Step-Audio 2 mini 7B，中文</td><td>GLM-4-Voice 9B，中文，推理强</td></tr>
+  <tr><td>额外通道</td><td>文本内心独白</td><td><b>动作通道</b>（规划 + 工具调用）</td><td>状态 token</td></tr>
+  <tr><td>训练栈</td><td>专用多流代码（moshi-finetune）</td><td>未公开</td><td>标准 LLM 栈（LLaMA-Factory）</td></tr>
+  <tr><td>开放程度</td><td>权重 + 微调/训练代码</td><td>评测集公开，权重待确认</td><td>代码 + 模型</td></tr>
+</table>
+</div>
+<p>为什么是这四个而不是别的：FLAIR / DuplexPO 那条线用的是<b>自建基座</b>（Qwen2.5-7B + 600M 流式编码器 + 独立语音解码器），代码与权重均未公开，无法直接站上去——这正是要在 PersonaPlex 上自实现 FLAIR 潜回灌的原因；其他相近模型各因一条不满足而落选：Qwen3-Omni 流式但仍是轮次制，Freeze-Omni 是输入侧打断的半双工，StepAudio 3 未开放权重，MiniCPM-o 偏端侧。</p>
 <p>一个来自 StepAudio 3 的实证锚点：<b>320 毫秒块粒度就足以在全双工基准上拿到 98.9 分。</b>因此 80 毫秒帧对机制研究（精细开口时机）仍有价值，但产品级体验不需要它；800 毫秒则可能偏粗。</p>
 
 <h3>6.2 数据的四个刻度</h3>
@@ -505,6 +523,7 @@
 <table>
   <tr><th>名词</th><th>全称 · 中文</th><th>一句话</th><th>出处</th></tr>
   <tr><td>全双工</td><td>full-duplex · 全双工</td><td>模型同时听与说，处理打断、附和、停顿</td><td><a href="https://arxiv.org/abs/2606.19453">2606.19453</a>（综述）</td></tr>
+  <tr><td>基座 / 基线</td><td>base model / baseline · 底座模型 / 对照组</td><td>基座是研究线在其上做后训练的全双工模型；基线是实验对照组，两者不同（§6.1）</td><td>—</td></tr>
   <tr><td>RTF</td><td>real-time factor · 实时率</td><td>每帧计算耗时 / 帧长，必须 &lt; 1</td><td>—</td></tr>
   <tr><td>ζ / QC</td><td>Question Completeness · 问题完整度</td><td>部分问题对答案的 KL 信息量占比，决定何时开始推理</td><td><a href="https://arxiv.org/abs/2510.07497">2510.07497</a></td></tr>
   <tr><td>RetroThinker</td><td>retrospective thinking · 回溯式思考</td><td>[✔]/[✘] 前向自修正，不回滚</td><td><a href="https://arxiv.org/abs/2609.11864">2609.11864</a></td></tr>
