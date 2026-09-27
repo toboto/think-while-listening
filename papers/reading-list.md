@@ -14,6 +14,8 @@
 - ★ StepAudio 3 Realtime Technical Report（量产参照）— 2609.14005
 
 ## 决策策略与可观测
+- ★ Spoken Language Models that Think Aloud（边想边说：隐状态读出头 + 动态平衡状态机，Meta）— 2609.26488 · 分析见 `docs/04-think-aloud-2026-09-27.md`
+- AsyncVoice Agent: Real-time Explanation for LLM Planning and Reasoning（ASRU 2025）
 - Learning When to Think While Listening in LALMs（wait/think/answer 控制器）— 2605.27190
 - When to Think, When to Speak: Learning Disclosure Policies（SxS）— 2605.03314
 - AdaSR: Adaptive Streaming Reasoning with HRPO — 2606.14694

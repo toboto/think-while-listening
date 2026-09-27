@@ -17,6 +17,7 @@
 | 研究笔记 2026-09-11~15（RetroThinker 线、基座与资源） | `docs/01-research-notes-2026-09-15.md` | — |
 | 合并分析 2026-09-15（两条线对照、FLAIR 重叠度、六条修正） | `docs/02-merged-analysis-2026-09-15.md` | — |
 | StepAudio 3 分析 2026-09-20（量产参照） | `docs/03-stepaudio3-2026-09-20.md` | — |
+| Think Aloud 分析 2026-09-27（边想边说：readout 参照、工程可借项） | `docs/04-think-aloud-2026-09-27.md` | — |
 | 讲义一《从 Prefill 到全双工》（推理循环 / KV cache / 语音模型三架构） | `docs/lectures/01-from-prefill-to-full-duplex.html` | https://claude.ai/code/artifact/3390d889-bc7f-466c-b054-5afb916b0cc1 |
 | 讲义二《从 Transformer 到全模态》（架构演进 / RL / 多模态） | `docs/lectures/02-from-transformer-to-omni.html` | https://claude.ai/code/artifact/b45da51a-86a3-4634-a701-4957992db05d |
 | 《LLM 部件手册》（技术词条库） | `docs/lectures/03-llm-parts-manual.html` | https://claude.ai/code/artifact/957ea554-e2bd-4764-826b-287588ab6388 |
