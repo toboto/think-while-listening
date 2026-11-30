@@ -45,3 +45,47 @@
 ## 评测
 - Full-Duplex-Bench — 2503.04721；FDB-v3 — 2604.04847；DuplexSLA-Bench — 见 DuplexSLA 仓库
 - SpokenWOZ 类任务型对话；MMSU — 2506.04779；GSM8K — 2110.14168
+
+## 2026-09-25 ~ 11-25 新增（分析见 `docs/05-arxiv-update-2026-11-25.md`）
+
+### 思考流 / 听时余量
+- ★ RUBATO: Decoupled Clocks Allow Full-Duplex Models to Think as Fast as They Can（RetroThinker 原班）— 2610.14299
+- ★ ReFrame: Silence-Aware Compute Reclamation for Full-Duplex Speech Models — 2611.01835
+- ★ Decode Before You Hear: Speculative Listening — 2611.06982
+- Acoustic-to-Text KV Compression for Full-Duplex Speech Models — 2609.31224；CounselPlex — 2610.32702
+- Heartbeat Thinking（听时投机推理与工具）— 2610.26233
+- Diffuplex（NVIDIA，离散扩散全双工）— 2610.17780；DiffuPlex（滚动掩码扩散）— 2610.12214
+
+### 语音潜推理 / 循环（半双工）
+- ★ LoopSLM: Thinking in Depth, Speaking Directly — 2609.37818
+- ★ AURAL: Adaptive Latent Reasoning with Joint Chunk — 2610.01560
+- AdaLoop — 2610.06949；JELAR（JEPA 条件潜推理，FLAIR 一作）— 2609.34407；DeALR — 2611.15439
+
+### 开口时机 / 话权 / 承诺
+- ★ Reference-Guided Turn-Taking Style Transfer（initiative vector = 话权因子 f）— 2610.20763
+- ★ Local or Escalate? Post-Training Expert Routing（失败读出 = 置信度因子 c）— 2611.01639
+- ★ HiPLEX: Hierarchical Policy Factorization — 2610.07727
+- ★ Window Likelihood for Interruptions and Backchannels — 2610.35581
+- ★ DuplexPO 官方代码 — https://github.com/LiYuxin44/DuplexPO_official
+- SayWhen（RFES）— 2611.31101；Heard Enough to Act（最早可行动点）— 2610.34653；HiThink Turn — 2609.34096；PACT-SLM — 2609.38232
+- XTurnix — 2610.04400；VoxTurn — 2610.21150；Omni-JEV — 2611.13777；DuplexJev — 2610.02638；Coupled but Late — 2610.08683
+
+### 双脑 / 协调
+- Jarvis — 2610.23804；SALMONN-duo — 2609.34247；Duopra — 2611.25773；Context Spanning — 2609.33443；SteerablePlex — 2610.12201
+
+### 基座与数据
+- ★ NemotronLabs VoiceChat 11B — https://huggingface.co/nvidia/NVIDIA-NemotronLabs-VoiceChat-11B（NeMo 训练代码）
+- ★ D2: Full-Duplex SLMs from Half-Duplex Backbones — 2610.17124
+- ★ An LLM Is All You Need: Data-Efficient Adaptation to Full-Duplex — 2611.14774
+- Apriel Voice 27B Preview — 2610.40738；MultiTalk — 2609.36903；SmoothConv / DuplexConv — 2610.11150；Kezek — 2611.16933；Beyond Two Tracks — 2610.27109
+- 长会话：FD-LHB — 2610.32349；Long-Session Degradation — 2610.34991
+
+### 评测
+- ★ LateIntent-Bench（PRR）— 2610.00272
+- InteractionBench — 2611.02430；DuplexAct-Bench — 2609.39446；DuplexAct — 2610.17738；People Making Conversation — 2610.12802；DyaFDB — 2610.08125；Joi-Bench-Task — 2611.12118
+
+### 潜推理通用（忠实性 / 循环训练）
+- ★ Does Latent CoT Actually Reason? A Unifying Taxonomy — 2610.21182
+- ★ Rethinking Fixed-Horizon Latent Reasoning — 2611.24001
+- Loop-Count Schedules in Looped Transformers — 2611.29704；LoopRes — 2611.31094；Running Fewer Loops Removes Refusal — 2610.15218
+- Calibrated Latent Reader — 2611.32143；Can Latent Reasoning Drive Outputs Without a Trace? — 2611.31015；Spherical Fixed-Point Reasoners — 2610.25646

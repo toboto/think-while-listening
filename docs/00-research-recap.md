@@ -1,4 +1,4 @@
-# 研究历程恢复（截至 2026-09-27）
+# 研究历程恢复（截至 2026-11-25）
 
 按时间顺序恢复本研究的来龙去脉与每一步的结论，供后续会话快速接手。详细内容以各日期文件与蓝图为准。
 
@@ -37,8 +37,12 @@ StepFun 把双脑思路做到 196B/A11B 量产：320ms 块全双工拿到 98.9 �
 
 Meta SI Labs + 港中深的 2609.26488：Thinker–Talker 上加一个 0.5B 的 think-aloud 模块，读 Thinker 隐状态（投影 3584→896）在推理里程碑处说一句 ≤ 10 词的进度话，推理时用「音频饥饿 / 推理提前完成」两条规则做动态平衡。数字：未遮盖静默 12.82 s → 0.36 s，准确率与串行 CoT 持平（87.6 vs 88.5），发声开销仍 4.34 s。定位为「边想边说」，与 Moshi 的边说边听、2510.07497 的边听边想互补，非全双工、不开源。对本项目：readout 部件有了显式 CoT 上的参照（潜思考上仍空白）；「说出去又改口」没有度量，归入修正线；客服系统可直接借「有内容的首句 + 两条平衡规则」，并用现有填充语功能做论文缺的对照实验。
 
+## 2026-11-25 · 两个月进展追踪与路线定稿（`docs/05-arxiv-update-2026-11-25.md`、`docs/06-route-final-2026-11-25.md`）
+
+arXiv API 检索 2026-09-25 ~ 11-25 共 539 篇，精读约 70 篇。三条空白仍在，但前提被独立证实：听窗有空闲算力（ReFrame、Speculative Listening）；开口门两因子各自可从冻结模型残差流读出——话权 f（initiative vector 2610.20763，Moshi 族含 PersonaPlex）、置信度 c（Local or Escalate 2611.01639）。RetroThinker 原班的 RUBATO（2610.14299）离开 Moshi、给思考流独立时钟，同步单时钟基线在未见速度下跌到 1.7%。半双工语音潜循环已有 LoopSLM / AURAL / AdaLoop。DuplexPO 代码开源；NemotronLabs VoiceChat 11B（FLAIR 同栈）开放权重 + NeMo 训练代码。更正：PersonaPlex 官方仓库只有推理代码。路线调整：新 Phase 0 = 冻结 PersonaPlex 上的零训练探针（帧预算内 k 上限 + c/f 组合门离线证据），显式基线瘦身为 RUBATO 填充语占位布局，RL 换 DuplexPO 包 + Window Likelihood，第二基座候选换为 VoiceChat 或冻结 LLM thinker–talker。
+
 ## 当前结论
 
 - **已有可复用**：听时潜思考（FLAIR 机制与训练目标）、显式自修正（RetroThinker 配方）、开口时机的 SFT/RL 训练（FLAIR-G / DuplexPO）、量产级全双工数据配方（StepAudio 3、BayLing）。
 - **空白即贡献点**：时间 × 深度二维潜推理 + 帧预算停机；潜空间修正动力学及其度量（含「已说出的进度话被后续推理否定」的改口率）；置信度 × 话权双因子开口门与停机门的统一；潜思考可观测 readout（显式 CoT 上已有 2609.26488 的读出头可参照）；中途信息注入基准与中文电话域基准。
-- **下一步**：Phase 0（见 `plan/phases.md`）。
+- **下一步**：新 Phase 0 零训练探针 + 横切管线（见 `plan/phases.md` v2）；算力与第二基座待用户确认。
