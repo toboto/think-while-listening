@@ -1,0 +1,22 @@
+[project]
+name = "twl-experiments"
+version = "0.1.0"
+description = "think-while-listening：横切数据与评测管线"
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+asr = ["faster-whisper>=1.0"]
+vad = ["silero-vad>=5.0"]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["twl*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

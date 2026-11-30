@@ -1,5 +1,7 @@
 # 数据与模型产物
 data/
+!experiments/twl/data/
+!experiments/twl/data/*.py
 runs/
 outputs/
 checkpoints/
@@ -21,3 +23,5 @@ __pycache__/
 node_modules/
 .DS_Store
 .ipynb_checkpoints/
+.pytest_cache/
+*.egg-info/
