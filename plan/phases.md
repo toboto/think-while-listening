@@ -36,7 +36,8 @@
 
 ## Phase 1 · 最小显式基线 + 门的训练（1 × 80 GB，4–6 周）
 
-- [ ] 确认 moshi-finetune 加载 PersonaPlex 权重与语音 / 文本提示的兼容性（待确认）
+- [ ] 确认 moshi-finetune 加载 PersonaPlex 权重与语音 / 文本提示的兼容性（待上卡冒烟验证）
+  - 离线审计 2026-12-02（见 `docs/08-phase1-design-2026-12-02.md`）：已逐行比对 `kyutai-labs/moshi-finetune`、`NVIDIA/personaplex` 与 `LiYuxin44/DuplexPO_official` 源码，确认底层张量可兼容但需 ~150~200 行适配（PersonaPlex `LMModel` 已有 `forward_train` 但缺 `CheckpointInfo`/`LoRALinear`/`gradient_checkpointing` 且 `dep_q=16` 需屏蔽用户通道 `output.mask[:, 8:]`）；同时发现 `spoken_reasoning.py` 中 `filler_think` 重叠布局在 `Interleaver(keep_and_shift=False)` 下会丢词，已设计顺序无碰撞规范与训练前置系统提示方案。待按方案先跑本地 CPU 单测，再上单卡 80 GB（或轻量冒烟）实测。
 - [ ] 显式基线：RUBATO 填充语占位布局（思考写文本流、先说占位话）单阶段 SFT
 - [ ] 变体：用户结束即截断、剩余转先开口（CT 式零延迟放置）
 - [ ] 门的三种训练：冻结读出拟合 / SFT 时机头 / RL（DuplexPO 包 FCDR + Window Likelihood 目标 + HiPLEX pad/epad/con 分解）

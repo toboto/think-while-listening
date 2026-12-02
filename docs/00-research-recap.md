@@ -1,4 +1,4 @@
-# 研究历程恢复（截至 2026-12-01）
+# 研究历程恢复（截至 2026-12-02）
 
 按时间顺序恢复本研究的来龙去脉与每一步的结论，供后续会话快速接手。详细内容以各日期文件与蓝图为准。
 
@@ -48,9 +48,15 @@ arXiv API 检索 2026-09-25 ~ 11-25 共 539 篇，精读约 70 篇。三条空�
 - **可控基准与零训练循环诊断**：GSM8K 基线准确率仅 `2.5%~3.75%` 且 `PRR` 高达 `0.80~0.975`；`Spoken-M1`（60 题）原生 `k=1` 准确率达 **`36.67%`**（`delayed_easy=70%`），`k=2,3` 无训循环虽在首句条件全齐子组将准确率推高至 `30% -> 40% -> 50%`，却因残差漂移诱发帧 0 寒暄吸引子致 `PRR=1.00`，证明**必须通过训练适配而非零训练硬循环**。
 - **双因子探针与离线诊断**：5 折 OOF 验证中，`Spoken-M1` 话权方向 $f_t$ 在第 28 层达 **`0.9174`**（GSM8K `0.8832`），置信度 $c_{\mathrm{comp}}$ 与可答就绪 $c_{\mathrm{read}}$ 在第 31 层分别达 **`0.7835`** 与 **`0.9188`**；离线无约束硬阈值扫描暴露出首帧 OOD 误触与免费发声污染轨迹的局限，确立 Phase 1 采用 `moshi-finetune` 闭环微调抑抢答的直接路线。
 
+## 2026-12-02 · Phase 1 离线兼容性审计与实验方案定稿（`docs/08-phase1-design-2026-12-02.md`）
+
+零 GPU 费用完成 `kyutai-labs/moshi-finetune`、`NVIDIA/personaplex` 与 `LiYuxin44/DuplexPO_official` 三仓源码级审计，并锁定 Phase 1 数据与训练配方：
+- **微调兼容诊断**：PersonaPlex `LMModel` 内置同构 `forward_train`，但缺少 `CheckpointInfo`、`LoRALinear`、`gradient_checkpointing` 及 `condition_provider`，且 `dep_q=16`（含用户侧 8 个声学码本）若直接传入 `compute_loss_with_mask` 会白耗梯度，可通过约 150~200 行适配层（屏蔽 `output.mask[:, 8:]` + 合并权重导出）兼容；发现 `filler_think` 重叠时间线与 `Interleaver(keep_and_shift=False)` 碰撞隐患，制定顺序低速 CoT + 前端系统提示前缀掩码方案。
+- **Phase 1 数据与门控接入**：设计 2,400 条合成配方（`Spoken-M1-Train` 1,200 + `Spoken-GSM8K-Train` 800 + 纯听防抢答负样本 400）；敲定 L28/L31 在线重校准探针、SFT 时机头与接入 `DuplexPO_official`（`FCDRConfig` + `torch_batch_loss`，LoRA 学习率约 `1e-4`）的三条递进路径；单卡显存对标 `moshi-finetune` 1×H100 峰值 `39.6 GB`，建议选用单卡 80 GB 并先跑 10 分钟冒烟验证 [待验证]。
+
 ## 当前结论
 
 - **已实证成立**：4090D 单帧存在最多 $k_{\max}=3$ 次半区循环的算力余量；冻结 PersonaPlex 第 28/31 层残差流可高可分地线性读出话权、算术能力置信度与可答就绪度。
 - **已有可复用**：听时潜思考（FLAIR 机制与训练目标）、显式自修正（RetroThinker 配方）、开口时机的 SFT/RL 训练（FLAIR-G / DuplexPO）、量产级全双工数据配方（StepAudio 3、BayLing）。
 - **空白即贡献点**：时间 × 深度二维潜推理 + 帧预算停机；潜空间修正动力学及其度量（含「已说出的进度话被后续推理否定」的改口率）；置信度 × 话权双因子开口门与停机门的统一；潜思考可观测 readout（显式 CoT 上已有 2609.26488 的读出头可参照）；中途信息注入基准与中文电话域基准。
-- **下一步**：正式进入 **Phase 1（最小显式基线 + 在线静音闭环开口门训练）**，先核查 `moshi-finetune` 对 PersonaPlex 权重兼容性（见 `plan/phases.md` v2）；第二基座选型在后续按需拍板。
+- **下一步**：按 `docs/08` 在本地实现 `spoken_reasoning.py` 碰撞修复、`personaplex_lora_adapter.py` 与训练数据构造器并跑通 CPU 冒烟测试，确认后上单卡 80 GB 做 10 分钟兼容验证再放量 SFT/RL。

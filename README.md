@@ -21,6 +21,7 @@
 | arXiv 进展追踪 2026-11-25（9 月底至今 539 篇筛 70 篇：思考流、听时余量、两因子读出、基座与评测） | `docs/05-arxiv-update-2026-11-25.md` | — |
 | **研发路线定稿建议 2026-11-25**（三条可证伪假设、Phase 重排、基座与评测定稿、待确认项） | `docs/06-route-final-2026-11-25.md` | — |
 | **阶段零实证报告 2026-12-01**（4090D $k_{\max}=3$ 帧预算、Spoken-M1 无训循环诊断、双因子探针） | `docs/07-phase0-results-2026-12-01.md` | — |
+| **Phase 1 技术设计与兼容审计 2026-12-02**（`moshi-finetune` 兼容矩阵、2400 条数据配方、DuplexPO 接入） | `docs/08-phase1-design-2026-12-02.md` | — |
 | 讲义一《从 Prefill 到全双工》（推理循环 / KV cache / 语音模型三架构） | `docs/lectures/01-from-prefill-to-full-duplex.html` | https://claude.ai/code/artifact/3390d889-bc7f-466c-b054-5afb916b0cc1 |
 | 讲义二《从 Transformer 到全模态》（架构演进 / RL / 多模态） | `docs/lectures/02-from-transformer-to-omni.html` | https://claude.ai/code/artifact/b45da51a-86a3-4634-a701-4957992db05d |
 | 《LLM 部件手册》（技术词条库） | `docs/lectures/03-llm-parts-manual.html` | https://claude.ai/code/artifact/957ea554-e2bd-4764-826b-287588ab6388 |
@@ -38,13 +39,14 @@ papers/      文献清单
 experiments/ 实验代码与配置（数据与模型权重不入库，见 .gitignore）
 ```
 
-## 当前状态（2026-12-01）
+## 当前状态（2026-12-02）
 
 - **Phase 0 零训练探针已全部完成并出结果**（见 `docs/07-phase0-results-2026-12-01.md`）：
   - RTX 4090D 静态 CUDA Graph 下，80 ms 帧预算内中段半区循环上限实测为 **$k_{\max}=3$**（`k=1..4` 整步 p95 为 `42.39 / 55.50 / 69.28 / 81.71 ms`）；动态迭代需预捕获多静态 Graph 按帧分派。
   - 自建可控 60 题算术基准 `Spoken-M1` 上，冻结 PersonaPlex-7B 原生 `k=1` 准确率 **`36.67%`**（`delayed_easy=70%`），话权探针 $f$ 第 28 层 AUC **`0.9174`**、能力探针 $c_{\mathrm{comp}}$ 第 31 层 **`0.7835`**、可答就绪 $c_{\mathrm{read}}$ **`0.9188`**；同时实证无训直接循环或离线无约束硬切均无法压降抢答，确立直接转入 Phase 1 闭环微调的依据。
+- **Phase 1 离线源码兼容审计与配方设计已完成**（见 `docs/08-phase1-design-2026-12-02.md`）：逐行核查 `moshi-finetune` × `PersonaPlex-7B` × `DuplexPO_official` 源码，明确 LoRA 适配层、系统提示前缀与 `Interleaver` 顺序去碰撞方案，以及 2,400 条混合训练配方。
 - 横切数据与评测管线骨架已在 `experiments/twl/` 跑通真机合成（Fun-CosyVoice3-0.5B）与推理评测（`experiments/phase0/`）。
-- 下一步：**Phase 1（显式占位基线 + 在线门控微调）**，优先核查 `moshi-finetune` 对 PersonaPlex 权重兼容性（待确认 GPU 算力排期与第二基座最终选型）。
+- 下一步：在本地完成 `spoken_reasoning.py` 去碰撞修订、`personaplex_lora_adapter.py` 与 CPU 冒烟测试后，上单卡 80 GB 做 10 分钟兼容冒烟验证再启动正式训练。
 
 ### 2026-11-25 状态（存档）
 
