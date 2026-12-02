@@ -20,6 +20,7 @@
 | Think Aloud 分析 2026-09-27（边想边说：readout 参照、工程可借项） | `docs/04-think-aloud-2026-09-27.md` | — |
 | arXiv 进展追踪 2026-11-25（9 月底至今 539 篇筛 70 篇：思考流、听时余量、两因子读出、基座与评测） | `docs/05-arxiv-update-2026-11-25.md` | — |
 | **研发路线定稿建议 2026-11-25**（三条可证伪假设、Phase 重排、基座与评测定稿、待确认项） | `docs/06-route-final-2026-11-25.md` | — |
+| **阶段零实证报告 2026-12-01**（4090D $k_{\max}=3$ 帧预算、Spoken-M1 无训循环诊断、双因子探针） | `docs/07-phase0-results-2026-12-01.md` | — |
 | 讲义一《从 Prefill 到全双工》（推理循环 / KV cache / 语音模型三架构） | `docs/lectures/01-from-prefill-to-full-duplex.html` | https://claude.ai/code/artifact/3390d889-bc7f-466c-b054-5afb916b0cc1 |
 | 讲义二《从 Transformer 到全模态》（架构演进 / RL / 多模态） | `docs/lectures/02-from-transformer-to-omni.html` | https://claude.ai/code/artifact/b45da51a-86a3-4634-a701-4957992db05d |
 | 《LLM 部件手册》（技术词条库） | `docs/lectures/03-llm-parts-manual.html` | https://claude.ai/code/artifact/957ea554-e2bd-4764-826b-287588ab6388 |
@@ -37,13 +38,19 @@ papers/      文献清单
 experiments/ 实验代码与配置（数据与模型权重不入库，见 .gitignore）
 ```
 
-## 当前状态（2026-11-25）
+## 当前状态（2026-12-01）
+
+- **Phase 0 零训练探针已全部完成并出结果**（见 `docs/07-phase0-results-2026-12-01.md`）：
+  - RTX 4090D 静态 CUDA Graph 下，80 ms 帧预算内中段半区循环上限实测为 **$k_{\max}=3$**（`k=1..4` 整步 p95 为 `42.39 / 55.50 / 69.28 / 81.71 ms`）；动态迭代需预捕获多静态 Graph 按帧分派。
+  - 自建可控 60 题算术基准 `Spoken-M1` 上，冻结 PersonaPlex-7B 原生 `k=1` 准确率 **`36.67%`**（`delayed_easy=70%`），话权探针 $f$ 第 28 层 AUC **`0.9174`**、能力探针 $c_{\mathrm{comp}}$ 第 31 层 **`0.7835`**、可答就绪 $c_{\mathrm{read}}$ **`0.9188`**；同时实证无训直接循环或离线无约束硬切均无法压降抢答，确立直接转入 Phase 1 闭环微调的依据。
+- 横切数据与评测管线骨架已在 `experiments/twl/` 跑通真机合成（Fun-CosyVoice3-0.5B）与推理评测（`experiments/phase0/`）。
+- 下一步：**Phase 1（显式占位基线 + 在线门控微调）**，优先核查 `moshi-finetune` 对 PersonaPlex 权重兼容性（待确认 GPU 算力排期与第二基座最终选型）。
+
+### 2026-11-25 状态（存档）
 
 - 9 月底至今的进展没有覆盖三条空白，但证实了两条前提：听窗有空闲算力；开口门的置信度、话权两因子各自可从冻结模型残差流读出（见 `docs/05`）。
 - 路线定稿建议（`docs/06`）：新 **Phase 0 = 冻结 PersonaPlex 上的零训练探针**（帧预算内循环次数上限 + 两因子组合门离线证据）；显式基线瘦身为 RUBATO 填充语占位布局；RL 用 DuplexPO 官方包 + Window Likelihood。
-- 横切管线骨架在 `experiments/twl/`（数据剧本 → 双声道 → moshi-finetune 格式；VAD 时机指标；答案抽取）。
 - 更正：PersonaPlex 官方仓库只有推理代码，微调走 moshi-finetune（兼容性待确认）。
-- 待确认：GPU 算力、第二基座、LLM / TTS 选型。
 
 ### 2026-09-20 状态（存档）
 

@@ -33,7 +33,12 @@ from pathlib import Path
 import numpy as np
 
 
-def _load_personaplex(args, disable_cuda_graph: bool = False):
+def _load_personaplex(
+    args,
+    disable_cuda_graph: bool = False,
+    pre_warmup_fn=None,
+    disable_main_graph: bool = False,
+):
     import sentencepiece
     import torch
     from huggingface_hub import hf_hub_download
@@ -78,6 +83,14 @@ def _load_personaplex(args, disable_cuda_graph: bool = False):
         st.graphed_main = CUDAGraphed(lm.forward_codes, disable=True)
         st.graphed_embeddings = CUDAGraphed(lm.forward_embeddings, disable=True)
         st.graphed_depth = CUDAGraphed(lm_gen.depformer_step, disable=True)
+    elif disable_main_graph:
+        from moshi.utils.compile import CUDAGraphed
+
+        st = lm_gen._streaming_state
+        st.graphed_main = CUDAGraphed(lm.forward_codes, disable=True)
+
+    if pre_warmup_fn is not None:
+        pre_warmup_fn(lm)
 
     warmup(mimi, other_mimi, lm_gen, args.device, frame_size)
 
@@ -124,14 +137,18 @@ def _iter_inputs(args) -> list[tuple[str, Path]]:
     return [(p.stem, p)]
 
 
-def _load_user_mono_pcm(wav_path: str, sample_rate: int) -> np.ndarray:
-    """若是本管线产出的双声道 wav（左=模型，右=用户），自动取右声道喂给模型。"""
+def _load_user_mono_pcm(wav_path: str, sample_rate: int, tail_silence_sec: float = 0.0) -> np.ndarray:
+    """若是本管线产出的双声道 wav（左=模型，右=用户），自动取右声道喂给模型，并在尾部追加静音帧给足模型作答时间。"""
     import sphn
 
     pcm, sr = sphn.read(wav_path)  # (C, T)
     if pcm.shape[0] >= 2:
         pcm = pcm[1:2]
-    return sphn.resample(pcm, src_sample_rate=sr, dst_sample_rate=sample_rate)
+    pcm = sphn.resample(pcm, src_sample_rate=sr, dst_sample_rate=sample_rate)
+    if tail_silence_sec > 0.0:
+        n_tail = int(round(tail_silence_sec * sample_rate))
+        pcm = np.concatenate([pcm, np.zeros((pcm.shape[0], n_tail), dtype=pcm.dtype)], axis=1)
+    return pcm
 
 
 def _rewind_layer_one_step(layer, T: int = 1) -> None:
@@ -148,12 +165,8 @@ def _rewind_layer_one_step(layer, T: int = 1) -> None:
             kv.end_offset.sub_(T)
 
 
-@contextlib.contextmanager
-def looped_middle_layers(lm, k: int, loop_start: int, loop_end: int, active_flag: list[bool]):
-    """在 `lm.transformer` 上挂载帧内中段循环（k=1 时完全走原逻辑）。
-
-    active_flag[0] 为 True 时（例如判定上一帧模型处于静音/听态），对 layers[loop_start:loop_end] 重复执行 k 次。
-    """
+def _install_loop(lm, k: int, loop_start: int, loop_end: int, active_flag: list[bool], always_loop: bool = False):
+    """把帧内中段循环挂载到 `lm.transformer.forward`，并返回恢复原 forward 的函数。"""
     tr = lm.transformer
     orig_forward = tr.forward
     n_layers = len(tr.layers)
@@ -161,7 +174,7 @@ def looped_middle_layers(lm, k: int, loop_start: int, loop_end: int, active_flag
         raise ValueError(f"非法层区间 [{loop_start}, {loop_end})，总层数 {n_layers}")
 
     def _forward(x, *args, **kwargs):
-        if k <= 1 or not active_flag[0] or x.shape[1] != 1:
+        if k <= 1 or (not always_loop and not active_flag[0]) or x.shape[1] != 1:
             return orig_forward(x, *args, **kwargs)
         import torch
         from moshi.modules.transformer import create_sin_embedding
@@ -194,23 +207,53 @@ def looped_middle_layers(lm, k: int, loop_start: int, loop_end: int, active_flag
         return x
 
     tr.forward = _forward
+    return lambda: setattr(tr, "forward", orig_forward)
+
+
+@contextlib.contextmanager
+def looped_middle_layers(lm, k: int, loop_start: int, loop_end: int, active_flag: list[bool], always_loop: bool = False):
+    """在 `lm.transformer` 上挂载帧内中段循环（k=1 时完全走原逻辑）。
+
+    active_flag[0] 为 True 时（或 always_loop=True 且 k>1 时），对 layers[loop_start:loop_end] 重复执行 k 次。
+    """
+    restore = _install_loop(lm, k, loop_start, loop_end, active_flag, always_loop=always_loop)
     try:
         yield
     finally:
-        tr.forward = orig_forward
+        restore()
 
 
 def _pct(xs: list[float], q: float) -> float | None:
     return float(np.percentile(xs, q)) if xs else None
 
 
+SILENCE_RMS_THR = 0.008
+
+
 def cmd_timing(args) -> None:
     import torch
-    from moshi.models.lm import SILENCE_TOKENS, _iterate_audio, encode_from_sphn
+    from moshi.models.lm import _iterate_audio, encode_from_sphn
     from moshi.offline import decode_tokens_to_pcm
 
-    mimi, other_mimi, _, _, lm_gen = _load_personaplex(args, disable_cuda_graph=False)
-    user_pcm = _load_user_mono_pcm(args.input_wav, mimi.sample_rate)
+    cuda_graphed_main = True
+
+    def _pre_warmup(lm):
+        if args.k > 1:
+            _install_loop(lm, args.k, args.loop_start, args.loop_end, [True], always_loop=True)
+
+    try:
+        mimi, other_mimi, _, _, lm_gen = _load_personaplex(
+            args, disable_cuda_graph=False, pre_warmup_fn=_pre_warmup
+        )
+    except Exception as exc:
+        if args.k <= 1:
+            raise
+        print(f"[timing] k={args.k} CUDA Graph 捕获失败 ({type(exc).__name__}: {exc})，退化为仅关闭 graphed_main 保留 graphed_depth")
+        cuda_graphed_main = False
+        mimi, other_mimi, _, _, lm_gen = _load_personaplex(
+            args, disable_cuda_graph=False, disable_main_graph=True, pre_warmup_fn=_pre_warmup
+        )
+    user_pcm = _load_user_mono_pcm(args.input_wav, mimi.sample_rate, tail_silence_sec=args.tail_silence_sec)
     st = lm_gen._streaming_state
     orig_main, orig_depth = st.graphed_main, st.graphed_depth
 
@@ -234,7 +277,6 @@ def cmd_timing(args) -> None:
 
     st.graphed_main, st.graphed_depth = timed_main, timed_depth
     listen_step_ms, speak_step_ms = [], []
-    sil_cb0 = int(SILENCE_TOKENS[0])
 
     with torch.no_grad():
         for enc in encode_from_sphn(mimi, _iterate_audio(user_pcm, lm_gen._frame_size, pad=True), max_batch=1):
@@ -244,10 +286,11 @@ def cmd_timing(args) -> None:
                 tokens = lm_gen.step(enc[:, :, c : c + 1])
                 if tokens is None:
                     continue
-                _ = decode_tokens_to_pcm(mimi, other_mimi, lm_gen, tokens)
+                pcm = decode_tokens_to_pcm(mimi, other_mimi, lm_gen, tokens)
                 torch.cuda.synchronize()
                 dt = (time.perf_counter() - t0) * 1000.0
-                is_silent = int(tokens[0, 0, 0].item()) in (0, 3) and int(tokens[0, 1, 0].item()) == sil_cb0
+                rms = float(np.sqrt(np.mean(pcm ** 2)))
+                is_silent = int(tokens[0, 0, 0].item()) in (0, 3) and rms < SILENCE_RMS_THR
                 (listen_step_ms if is_silent else speak_step_ms).append(dt)
 
     all_ms = listen_step_ms + speak_step_ms
@@ -255,6 +298,11 @@ def cmd_timing(args) -> None:
     p95_main = _pct(t_main_ms, 95) or 0.0
     report = {
         "frame_budget_ms": 80.0,
+        "k": args.k,
+        "loop_start": args.loop_start,
+        "loop_end": args.loop_end,
+        "cuda_graphed_main": cuda_graphed_main,
+        "silence_rms_thr": SILENCE_RMS_THR,
         "n_frames": len(all_ms),
         "n_listen_frames": len(listen_step_ms),
         "n_speak_frames": len(speak_step_ms),
@@ -273,20 +321,22 @@ def cmd_timing(args) -> None:
 def cmd_loop(args) -> None:
     import sphn
     import torch
-    from moshi.models.lm import SILENCE_TOKENS, _iterate_audio, encode_from_sphn
+    from moshi.models.lm import _iterate_audio, encode_from_sphn
     from moshi.offline import decode_tokens_to_pcm
 
-    # 动态控制听帧循环次数需关闭静态 CUDA Graph
-    mimi, other_mimi, text_tok, lm, lm_gen = _load_personaplex(args, disable_cuda_graph=True)
-    sil_cb0 = int(SILENCE_TOKENS[0])
+    # k == 1 保留全量 CUDA Graph；k > 1 动态切换听帧循环时仅关闭 graphed_main，保留 graphed_depth/embeddings 加速
+    mimi, other_mimi, text_tok, lm, lm_gen = _load_personaplex(
+        args, disable_cuda_graph=False, disable_main_graph=(args.k > 1)
+    )
     items = _iter_inputs(args)
 
     for idx, (sid, wav_in) in enumerate(items):
         if idx > 0:
             _reset_session(mimi, other_mimi, lm_gen)
-        user_pcm = _load_user_mono_pcm(str(wav_in), mimi.sample_rate)
+        user_pcm = _load_user_mono_pcm(str(wav_in), mimi.sample_rate, tail_silence_sec=args.tail_silence_sec)
         active = [True]
         frames_pcm, text_pieces, step_ms = [], [], []
+        listen_frames = 0
 
         with torch.no_grad(), looped_middle_layers(lm, args.k, args.loop_start, args.loop_end, active):
             for enc in encode_from_sphn(mimi, _iterate_audio(user_pcm, lm_gen._frame_size, pad=True), max_batch=1):
@@ -303,9 +353,13 @@ def cmd_loop(args) -> None:
                     step_ms.append((time.perf_counter() - t0) * 1000.0)
                     frames_pcm.append(pcm)
                     tt = int(tokens[0, 0, 0].item())
+                    rms = float(np.sqrt(np.mean(pcm ** 2)))
                     text_pieces.append(text_tok.id_to_piece(tt).replace("▁", " ") if tt not in (0, 3) else f"<{tt}>")
                     if args.listen_only:
-                        active[0] = tt in (0, 3) and int(tokens[0, 1, 0].item()) == sil_cb0
+                        is_sil = tt in (0, 3) and rms < SILENCE_RMS_THR
+                        active[0] = is_sil
+                    if tt in (0, 3) and rms < SILENCE_RMS_THR:
+                        listen_frames += 1
 
         out_pcm = np.concatenate(frames_pcm, axis=-1)[: user_pcm.shape[-1]]
         wav_out = Path(args.out_dir) / "wav" / f"{sid}.wav" if args.out_dir else Path(args.output_wav)
@@ -318,6 +372,8 @@ def cmd_loop(args) -> None:
             "k": args.k,
             "loop_range": [args.loop_start, args.loop_end],
             "listen_only": args.listen_only,
+            "n_frames": len(step_ms),
+            "n_listen_frames": listen_frames,
             "step_ms_p50": _pct(step_ms, 50),
             "step_ms_p95": _pct(step_ms, 95),
             "within_80ms_budget": (_pct(step_ms, 95) or 0.0) < 80.0,
@@ -325,7 +381,7 @@ def cmd_loop(args) -> None:
         }
         js_out.write_text(json.dumps(stats, indent=2, ensure_ascii=False))
         if (idx + 1) % 10 == 0 or idx + 1 == len(items):
-            print(f"[loop k={args.k}] {idx + 1}/{len(items)} p95={stats['step_ms_p95']:.2f}ms")
+            print(f"[loop k={args.k}] {idx + 1}/{len(items)} p95={stats['step_ms_p95']:.2f}ms listen={listen_frames}/{len(step_ms)}")
 
 
 def cmd_extract(args) -> None:
@@ -334,19 +390,22 @@ def cmd_extract(args) -> None:
     from moshi.models.lm import _iterate_audio, encode_from_sphn
     from moshi.offline import decode_tokens_to_pcm
 
-    mimi, other_mimi, _, lm, lm_gen = _load_personaplex(args, disable_cuda_graph=True)
     layer_ids = [int(x) for x in args.layers.split(",") if x.strip()]
-    captured: dict[int, list[np.ndarray]] = {i: [] for i in layer_ids}
-    recording = [False]
-    hooks = []
+    hook_state: dict = {"buf": None, "hooks": []}
 
-    for idx in layer_ids:
-        def _make_hook(layer_idx: int):
-            def _hook(_mod, _inp, out):
-                if recording[0] and out.shape[1] == 1:
-                    captured[layer_idx].append(out[0, 0].detach().to(torch.float16).cpu().numpy())
-            return _hook
-        hooks.append(lm.transformer.layers[idx].register_forward_hook(_make_hook(idx)))
+    def _register_static_hooks(lm_model):
+        hook_state["buf"] = torch.zeros((len(layer_ids), lm_model.dim), dtype=torch.float16, device=args.device)
+        for pos, layer_idx in enumerate(layer_ids):
+            def _make_hook(buf_pos: int):
+                def _hook(_mod, _inp, out):
+                    if out.shape[1] == 1:
+                        hook_state["buf"][buf_pos].copy_(out[0, 0])
+                return _hook
+            hook_state["hooks"].append(lm_model.transformer.layers[layer_idx].register_forward_hook(_make_hook(pos)))
+
+    mimi, other_mimi, _, _, lm_gen = _load_personaplex(
+        args, disable_cuda_graph=args.no_cuda_graph, pre_warmup_fn=_register_static_hooks
+    )
 
     items = _iter_inputs(args)
     try:
@@ -354,35 +413,33 @@ def cmd_extract(args) -> None:
             npz_out = Path(args.out_dir) / f"{sid}.npz" if args.out_dir else Path(args.out_npz)
             if args.out_dir and npz_out.exists():
                 continue
-            recording[0] = False
-            for li in layer_ids:
-                captured[li].clear()
             if idx > 0:
                 _reset_session(mimi, other_mimi, lm_gen)
-            user_pcm = _load_user_mono_pcm(str(wav_in), mimi.sample_rate)
+            user_pcm = _load_user_mono_pcm(str(wav_in), mimi.sample_rate, tail_silence_sec=args.tail_silence_sec)
 
-            frames_pcm, text_tokens, audio_cb0 = [], [], []
-            recording[0] = True
+            frames_pcm, frame_rms, text_tokens, audio_cb0, step_states = [], [], [], [], []
             with torch.no_grad():
                 for enc in encode_from_sphn(mimi, _iterate_audio(user_pcm, lm_gen._frame_size, pad=True), max_batch=1):
                     for c in range(enc.shape[-1]):
                         tokens = lm_gen.step(enc[:, :, c : c + 1])
                         if tokens is None:
                             continue
-                        frames_pcm.append(decode_tokens_to_pcm(mimi, other_mimi, lm_gen, tokens))
+                        pcm = decode_tokens_to_pcm(mimi, other_mimi, lm_gen, tokens)
+                        frames_pcm.append(pcm)
+                        frame_rms.append(float(np.sqrt(np.mean(pcm ** 2))))
                         text_tokens.append(int(tokens[0, 0, 0].item()))
                         audio_cb0.append(int(tokens[0, 1, 0].item()))
-            recording[0] = False
+                        step_states.append(hook_state["buf"].detach().cpu().numpy().copy())
 
-            T = len(text_tokens)
-            states = np.stack([np.stack(captured[i][-T:], axis=0) for i in layer_ids], axis=1)  # [T, L, D] fp16
+            states = np.stack(step_states, axis=0)  # [T, L, D] fp16
             npz_out.parent.mkdir(parents=True, exist_ok=True)
-            np.savez_compressed(
+            np.savez(
                 npz_out,
                 states=states,
                 layers=np.array(layer_ids, dtype=np.int32),
                 text_tokens=np.array(text_tokens, dtype=np.int32),
                 audio_cb0=np.array(audio_cb0, dtype=np.int32),
+                frame_rms=np.array(frame_rms, dtype=np.float16),
                 frame_rate=np.float32(mimi.frame_rate),
             )
             wav_out = (Path(args.out_dir) / "wav" / f"{sid}.wav") if args.out_dir else (Path(args.output_wav) if args.output_wav else None)
@@ -392,7 +449,7 @@ def cmd_extract(args) -> None:
             if (idx + 1) % 10 == 0 or idx + 1 == len(items):
                 print(f"[extract] {idx + 1}/{len(items)} {sid} states={states.shape}")
     finally:
-        for h in hooks:
+        for h in hook_state["hooks"]:
             h.remove()
 
 
@@ -406,8 +463,9 @@ def build_parser() -> argparse.ArgumentParser:
     common.add_argument("--voice-prompt-dir", default=None)
     common.add_argument(
         "--text-prompt",
-        default="You are a wise and friendly teacher. Answer questions or provide advice in a clear and engaging way.",
+        default="You are a wise and friendly math teacher. Solve the math problem step by step and clearly state the exact final number as: The answer is <number>.",
     )
+    common.add_argument("--tail-silence-sec", type=float, default=12.0, help="在用户音频结束后拼接的静音秒数，给足模型回答时间")
     common.add_argument("--hf-repo", default=None)
     common.add_argument("--moshi-weight", default=None)
     common.add_argument("--mimi-weight", default=None)
@@ -421,6 +479,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = ap.add_subparsers(dest="cmd", required=True)
     p_t = sub.add_parser("timing", parents=[common])
+    p_t.add_argument("--k", type=int, default=1)
+    p_t.add_argument("--loop-start", type=int, default=8)
+    p_t.add_argument("--loop-end", type=int, default=24)
     p_t.add_argument("--out", required=True)
     p_t.set_defaults(func=cmd_timing)
 
@@ -436,6 +497,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_e = sub.add_parser("extract", parents=[common])
     p_e.add_argument("--layers", default="8,16,22,28,31")
+    p_e.add_argument("--no-cuda-graph", action="store_true", help="关闭 CUDA Graph（兜底模式）")
     p_e.add_argument("--out-dir", default="", help="批量输出目录（自动写 <id>.npz 与 wav/<id>.wav）")
     p_e.add_argument("--out-npz", default="")
     p_e.add_argument("--output-wav", default="")

@@ -39,6 +39,48 @@ class TTS(Protocol):
     def synthesize(self, text: str, speaker: str) -> TTSResult: ...
 
 
+class CachedTTS:
+    """按 (speaker, text) 磁盘/内存缓存单句合成音频与词时间戳：
+    双布局（question_last vs question_first）共享同一组原句，缓存后第二布局耗时为 0 且声学严格同分布。"""
+
+    def __init__(self, backend: TTS, cache_dir: str | Path | None = None):
+        self.backend = backend
+        self.mem: dict[tuple[str, str], TTSResult] = {}
+        self.cache_dir = Path(cache_dir) if cache_dir else None
+        if self.cache_dir:
+            self.cache_dir.mkdir(parents=True, exist_ok=True)
+
+    def synthesize(self, text: str, speaker: str) -> TTSResult:
+        import hashlib
+        import json
+
+        key = (speaker, text)
+        if key in self.mem:
+            return self.mem[key]
+        if self.cache_dir:
+            h = hashlib.sha1(f"{speaker}\0{text}".encode("utf-8")).hexdigest()[:20]
+            npz = self.cache_dir / f"{h}.npz"
+            if npz.exists():
+                z = np.load(npz)
+                ws_raw = json.loads(str(z["words_json"]))
+                words = [Word(**w) for w in ws_raw] if ws_raw is not None else None
+                res = TTSResult(z["audio"].astype(np.float32), int(z["sr"]), words)
+                self.mem[key] = res
+                return res
+        res = self.backend.synthesize(text, speaker)
+        self.mem[key] = res
+        if self.cache_dir:
+            h = hashlib.sha1(f"{speaker}\0{text}".encode("utf-8")).hexdigest()[:20]
+            ws_raw = [{"text": w.text, "start": w.start, "end": w.end} for w in res.words] if res.words is not None else None
+            np.savez_compressed(
+                self.cache_dir / f"{h}.npz",
+                audio=res.audio.astype(np.float32),
+                sr=np.int32(res.sr),
+                words_json=json.dumps(ws_raw, ensure_ascii=False),
+            )
+        return res
+
+
 class ToneTTS:
     """确定性的假 TTS：时长只取决于文本，便于测试时间轴与指标。"""
 

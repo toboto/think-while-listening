@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .compose import compose, write_manifest, write_sample
 from .spoken_reasoning import build_eval_script, build_train_script
-from .tts import CosyVoice3DashScopeTTS, CosyVoice3LocalTTS, ToneTTS
+from .tts import CachedTTS, CosyVoice3DashScopeTTS, CosyVoice3LocalTTS, ToneTTS
 
 
 def get_tts(a: argparse.Namespace):
@@ -62,10 +62,14 @@ def main(argv=None):
     ap.add_argument("--model-prompt-wav", default="")
     ap.add_argument("--model-prompt-text", default="")
     ap.add_argument("--align-whisper", action="store_true")
+    ap.add_argument("--tts-cache", default="", help="跨布局共享单句 TTS 与词时间戳缓存目录")
+    ap.add_argument("--sentence-gap", type=float, default=0.25, help="同一讲话内相邻句间停顿时长 (秒)")
     ap.add_argument("--limit", type=int, default=0)
     a = ap.parse_args(argv)
 
     tts = get_tts(a)
+    if a.tts_cache:
+        tts = CachedTTS(tts, a.tts_cache)
     out = Path(a.out)
     entries, scripts = [], []
     with open(a.input, encoding="utf-8") as f:
@@ -74,7 +78,7 @@ def main(argv=None):
                 break
             item = json.loads(line)
             sid = item.get("id", f"{a.layout}_{i:06d}")
-            s = (build_eval_script(item, a.layout, sid) if a.role == "eval"
+            s = (build_eval_script(item, a.layout, sid, sentence_gap=a.sentence_gap) if a.role == "eval"
                  else build_train_script(item, a.layout, sid, style=a.style))
             scripts.append(s.to_dict())
             entries.append(write_sample(compose(s, tts), out))

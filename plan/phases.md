@@ -15,18 +15,24 @@
   - 进度 2026-11-30：两种布局、RUBATO 填充语占位布局、注入变体已完成，并用 `qwen3.8-flash` 完成 Phase 0 首批 200 题（100 易 + 100 难）的最小充分句集合 `required_sentences` 标注（`gsm8k_p0_200_annotated.jsonl`，74/200 题检出冗余/干扰句）；上卡一键脚本见 `experiments/phase0/autodl_run_p0.sh`
 - [ ] 可观测 readout 方案：线性探针 + Calibrated Latent Reader（2611.32143）；显式侧参照 Think Aloud（2609.26488）读出头
 
-## Phase 0 · 零训练探针（冻结 PersonaPlex，单卡推理，2–3 周）
+## Phase 0 · 零训练探针（冻结 PersonaPlex，单卡推理，已完成 2026-12-01，见 `docs/07-phase0-results-2026-12-01.md`）
 
-- [ ] 环境：PersonaPlex 推理（HF 许可）、每帧计时钩子、隐状态抽取钩子
-  - 进度 2026-11-26：已对齐 `NVIDIA/personaplex` 源码写出 `experiments/phase0/personaplex_probe.py`（含 `timing` / KV 原位回退 `loop` / 去 CUDA-Graph `extract` 三子命令）及本机纯 NumPy 拟合库 `experiments/twl/gate.py`；待租 24GB+ GPU（如 AutoDL 4090/A800）实跑
-- [ ] 基线体检：FDB v1 / v1.5、LateIntent-Bench、FD-LHB 上的现状（零点）
-- [ ] 帧预算实测：时序 / 深度 Transformer 每帧耗时与余量（目标卡）
-- [ ] 免费循环：听帧重复中段 block，k = 1、2、3；每帧耗时、FDB 行为漂移、Spoken GSM8K 准确率 → **帧预算内 k 上限**
-- [ ] 话权因子 f：复现 initiative vector（2610.20763）读出，检验 800 ms 预判
-- [ ] 置信度因子 c：逐层失败探针（2611.01639 做法），找最佳层
-- [ ] 离线组合门 σ(a·c + b·f − θ) vs 仅 f / 仅 c / ζ 阈值 / 原生开口：Pareto、PRR、TOR
-- 产出：k 上限 + 两因子门的离线证据（可独立成短文）
-- 成功判据：k ≥ 2 时每帧仍在 80 ms 内；组合门在相同 PRR 下延迟低于任一单因子
+- [x] 环境：PersonaPlex 推理（HF 许可）、每帧计时钩子、隐状态抽取钩子
+  - 完成 2026-12-01：已在 AutoDL RTX 4090D 上跑通 `Fun-CosyVoice3-0.5B` 合成与冻结 `PersonaPlex-7B` 探针全链路（含 CUDA Graph 静态隐状态钩子、RMS 静音判据 `0.008` 与尾部静音扩展）；剩余账户余额 `￥41.45`、实例已关机停费。
+- [x] 基线体检：Spoken GSM8K（`question_last` 40 题 / `question_first` 80 题）与自建可控算术基准 `Spoken-M1`（60 题）上的零点表现
+  - 完成 2026-12-01：GSM8K 原生准确率仅 `2.5%`（`question_last`, `PRR=0.80`）~ `3.75%`（`question_first`, `PRR=0.9625`）；`Spoken-M1` 全量 60 题准确率 `36.67%`（22/60，`delayed_easy=70%`），存在显著早于可答点的抢答（`PRR=0.6833`、`TOR=0.9875`）；FDB / LateIntent-Bench / FD-LHB 留待 Phase 1 对照补测。
+- [x] 帧预算实测：时序 / 深度 Transformer 每帧耗时与余量（RTX 4090D）
+  - 完成 2026-12-01：5 题串联（1505 帧）主干 p95 `26.44 ms`、Depformer p95 `9.37 ms`、听帧整步 p95 `41.79 ms`（余量 `38.21 ms`）；静态 CUDA Graph 捕获 `k=1..4` 全成功，整步听帧 p95 为 `42.39 / 55.50 / 69.28 / 81.71 ms`，**80 ms 帧预算内实测上限确认为 $k_{\max}=3$**（余量 `+10.72 ms`）。
+- [x] 免费循环：听帧重复中段 block `[8, 24)`，k = 1、2、3；每帧耗时、行为漂移与准确率 → **证明不可无训直接循环**
+  - 完成 2026-12-01：`Spoken-M1` 前 30 题配对（10+10+10）上，虽 `immediate_easy` 准确率随 $k$ 升至 `30% -> 40% -> 50%`，但无训回退诱发第 0 帧 `"Hey, let me know if you..."` 寒暄吸引子，导致总 `PRR` 升至 `1.00`、`delayed_easy` 从 `70%` 跌至 `20%~30%`；工程上同时证明动态模式若退出主干 Graph 会增加 `16~22 ms` 开销，Phase 2 需采用多静态 CUDA Graph 按帧分派。
+- [x] 话权因子 f：复现 initiative vector（2610.20763）读出，检验 800 ms 预判
+  - 完成 2026-12-01：5 折 OOF ROC-AUC 在第 **28** 层达峰——`Spoken-M1` **`0.9174`**、GSM8K **`0.8832`**。
+- [x] 置信度因子 c：逐层失败探针（2611.01639 做法）与可答就绪探针，找最佳层
+  - 完成 2026-12-01：`Spoken-M1` 上 `c_competence`（`user_end` 预测对错）在顶层第 **31** 层达 **`0.7835`**，`c_readiness`（可答前停顿 vs 终点正确）在第 **31** 层达 **`0.9188`**（GSM8K 仅 `3/80` 正例故能力探针 `0.4719`、就绪探针第 22 层 `0.8625`）。
+- [x] 离线组合门 σ(a·c + b·f − θ) vs 仅 f / 仅 c / 原生开口：Pareto、PRR、TOR
+  - 完成 2026-12-01：离线无约束从 `user_start` 起扫暴露出 $t=0$ 分布外误触发（`only_c` 全在首帧误触发 `PRR=1.0`, `joint` 最低 `PRR=0.9831`, `only_f` 最好 `PRR=0.7667`、`accuracy=0.0833`），且原始轨迹已被抢答污染；**确立进入 Phase 1 在线静音闭环 + LoRA 训练的必要性**。
+- 产出：已完成 `docs/07-phase0-results-2026-12-01.md`；`k_max=3`、L28/L31 探针高可分性与零训练门控/循环的边界均获实证。
+- 判据复盘：`k <= 3` 时静态 Graph 下每帧仍在 80 ms 内（`69.28 ms`）获全面证实；「离线门控降 PRR」未能在自由抢答轨迹上通过静态阈值实现，须在 Phase 1 通过在线抑抢答监督闭环兑现。
 
 ## Phase 1 · 最小显式基线 + 门的训练（1 × 80 GB，4–6 周）
 
