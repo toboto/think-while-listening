@@ -1,66 +1,115 @@
 # think-while-listening
 
-**边听边想的全双工语音模型**研究项目。目标是训练一个像人一样工作的语音对话模型：
+**边听边想的全双工语音模型（Think-While-Listening Full-Duplex Spoken Reasoning Model）**研究与实验仓库。
 
-1. **边听边想**（think-while-listening）——用户说话过程中就形成并持续更新推理状态；
-2. **增量修正**（incremental revision）——新输入到达后修正已有推理，而不是推倒重来；
-3. **开口时机**（reply onset）——由对答案的置信度与话权可用性共同决定何时开口，而不是由"用户是否说完"决定。
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](experiments/pyproject.toml)
+[![Stage: Phase 0 Complete](https://img.shields.io/badge/Stage-Phase%200%20Complete-2EA44F.svg)](docs/07-phase0-results-2026-12-01.md)
 
-这是一个独立的科研项目，与产品仓库分离：机制研究在这里做；应用落点有两个——具身/机器人语音交互（`coffee brain`、`duplex-voice-agent`）与客服电话（`realtime-customer-service`），两边各留一个迁移实验。
+---
 
-## 从这里开始读
+## 一、研究目标与核心问题
 
-| 材料 | 本地文件 | 线上页面 |
+本项目致力于训练一个在连续全双工语音流（12.5 Hz，每帧 80 ms）上工作的对话推理模型，使其同时具备三项能力：
+
+1. **边听边想（Think-While-Listening）**：在用户说话过程中及句间停顿期就持续更新潜推理状态，利用听帧内的空闲算力做额外思考循环；
+2. **增量修正（Incremental Revision）**：当后续语音补充或推翻前置条件时，在潜空间增量修正推理结论而非推倒重算；
+3. **双因子开口时机（Confidence × Initiative Reply Onset）**：由内部置信度/可答就绪度 $c_t$ 与话权可用性 $f_t$ 共同决定何时开口，而非机械依赖 VAD（语音活动检测）判断「用户是否说完」。
+
+> **直观例子**：用户先说「我开的是 2024 款问界 M9，只贴车衣不贴窗膜，」（停顿 0.8 秒），随后补充「请问这款车衣多少钱？」。全双工模型若仅靠听觉停顿判断，就会在条件不全时过早插话（Premature Response）；理想模型应在第一段停顿期憋住不乱报价、利用停顿算力预备条件状态，待「车衣多少钱」这一可答点到达并确认就绪后再低延迟回应。
+
+研究机制在本仓库独立验证，后续主要面向**具身/机器人语音交互**与**实时电话客服**两类全双工应用迁移验证。
+
+---
+
+## 二、Phase 0 实证亮点（冻结 PersonaPlex-7B，RTX 4090D）
+
+已完成全部零训练探针验证，完整实验报告与全部可复现数据见 [docs/07-phase0-results-2026-12-01.md](docs/07-phase0-results-2026-12-01.md)：
+
+| 实验维度 | 核心实测结果 | 对下一阶段的决策意义 |
 |---|---|---|
-| **研究蓝图**（成就地图 · 合成点 · 目标模型 · Phase 0–3 · 基座/数据/算力 · 文献） | `docs/blueprint/research-blueprint.html` | https://claude.ai/artifact/MSST9rpFuv9Pfk77BFtRdE |
-| 研究历程恢复（按日期的结论摘要） | `docs/00-research-recap.md` | — |
-| 研究笔记 2026-09-11~15（RetroThinker 线、基座与资源） | `docs/01-research-notes-2026-09-15.md` | — |
-| 合并分析 2026-09-15（两条线对照、FLAIR 重叠度、六条修正） | `docs/02-merged-analysis-2026-09-15.md` | — |
-| StepAudio 3 分析 2026-09-20（量产参照） | `docs/03-stepaudio3-2026-09-20.md` | — |
-| Think Aloud 分析 2026-09-27（边想边说：readout 参照、工程可借项） | `docs/04-think-aloud-2026-09-27.md` | — |
-| arXiv 进展追踪 2026-11-25（9 月底至今 539 篇筛 70 篇：思考流、听时余量、两因子读出、基座与评测） | `docs/05-arxiv-update-2026-11-25.md` | — |
-| **研发路线定稿建议 2026-11-25**（三条可证伪假设、Phase 重排、基座与评测定稿、待确认项） | `docs/06-route-final-2026-11-25.md` | — |
-| **阶段零实证报告 2026-12-01**（4090D $k_{\max}=3$ 帧预算、Spoken-M1 无训循环诊断、双因子探针） | `docs/07-phase0-results-2026-12-01.md` | — |
-| **Phase 1 技术设计与兼容审计 2026-12-02**（`moshi-finetune` 兼容矩阵、2400 条数据配方、DuplexPO 接入） | `docs/08-phase1-design-2026-12-02.md` | — |
-| 讲义一《从 Prefill 到全双工》（推理循环 / KV cache / 语音模型三架构） | `docs/lectures/01-from-prefill-to-full-duplex.html` | https://claude.ai/code/artifact/3390d889-bc7f-466c-b054-5afb916b0cc1 |
-| 讲义二《从 Transformer 到全模态》（架构演进 / RL / 多模态） | `docs/lectures/02-from-transformer-to-omni.html` | https://claude.ai/code/artifact/b45da51a-86a3-4634-a701-4957992db05d |
-| 《LLM 部件手册》（技术词条库） | `docs/lectures/03-llm-parts-manual.html` | https://claude.ai/code/artifact/957ea554-e2bd-4764-826b-287588ab6388 |
-| 分阶段实验计划（含勾选清单） | `plan/phases.md` | — |
-| 文献清单（★ 优先精读） | `papers/reading-list.md` | — |
+| **80 ms 帧预算与动态执行** | 开启静态 CUDA Graph 时，主干中段 16 层（`layers[8:24]`）循环 $k=1,2,3,4$ 次的听帧整步 p95 分别为 **`42.39 / 55.50 / 69.28 / 81.71 ms`**（实测上限 **$k_{\max}=3$**，仍余 `+10.72 ms`）；动态关闭主干 CUDA Graph 会额外引入 `16.09~21.52 ms` 启动开销（若连 Depformer 一并关 Graph 更飙至 `153.21 ms`）。 | Phase 2 听时动态循环必须**预捕获多份静态 CUDA Graph（$G_{k=1,2,3}$）按帧分派**。 |
+| **基线诊断与自建基准 `Spoken-M1`** | 多步口语 GSM8K 在 7B 无 CoT 冻结基座上触底（`question_last` 40 题 `2.50%`、`question_first` 80 题 `3.75%`，`PRR` 高达 `0.80~0.975`）；自建 60 题平衡算术基准 `Spoken-M1` 原生 `k=1` 准确率达 **`36.67%`（22/60）**，其中 `delayed_easy` 为 **`70.0%`（14/20）**、`delayed_hard` 为 `5.0%`（1/20），整体 `PRR = 0.6833`。 | `Spoken-M1` 成功拉开可读实验梯度，作为 Phase 1 控抢答与推理强化基准。 |
+| **零训练听帧中段循环对照** | 在 `Spoken-M1` 前 30 题配对（10+10+10）上，直接对冻结权重重复中段层 $k=2,3$ 虽让首句条件全齐的 `immediate_easy` 准确率升至 **`30% → 40% → 50%`**，但未受训的残差回退使模型在第 0 帧滑入通用寒暄吸引子，总 `PRR` 升至 **`1.00`**、`delayed_easy` 跌至 `20%~30%`。 | 证实**算力空间存在但不可无训硬循环**，必须进入 SFT/潜推理适配训练。 |
+| **残差流双因子线性探针** | 5 折交叉验证 OOF ROC-AUC：话权方向 $f_t$（未来 800 ms 开口预判）一致在 **Layer 28** 达峰（`Spoken-M1` **`0.9174`**、GSM8K **`0.8832`**）；置信度能力 $c_{\mathrm{comp}}$（`user_end` 预测对错）在 **Layer 31** 达 **`0.7835`**、可答就绪 $c_{\mathrm{read}}$ 达 **`0.9188`**。 | 明确 Phase 1 门控读出头的先验层索引（L28 / L31），同时离线无约束硬切暴露的初帧分布外误触发说明必须接入在线静音闭环训练。 |
 
-HTML 文件是页面片段（无 `<html>/<body>` 外壳），直接用浏览器打开即可阅读；线上页面为私有 Artifact，更新时以本地文件为源。
+---
 
-## 目录
+## 三、分阶段路线图（Phase 0–3）
 
+详细可证伪假设与检查清单见 [plan/phases.md](plan/phases.md) 与 [docs/06-route-final-2026-11-25.md](docs/06-route-final-2026-11-25.md)：
+
+| 阶段 | 核心目标 | 当前状态 | 关键文档 |
+|---|---|---|---|
+| **Phase 0** | 冻结 PersonaPlex 零训练探针（帧预算上限 + 双因子线性读出） | **已完成（2026-12-01）** | [docs/07-phase0-results-2026-12-01.md](docs/07-phase0-results-2026-12-01.md) |
+| **Phase 1** | 最小显式思考基线（RUBATO 占位 vs 零延迟截断）+ 在线双因子开口门训练（SFT & DuplexPO GRPO） | **离线源码审计与配方设计完成（2026-12-02）** | [docs/08-phase1-design-2026-12-02.md](docs/08-phase1-design-2026-12-02.md) |
+| **Phase 2** | 潜空间思考 + 多静态 CUDA Graph 帧内自适应深度循环（$k \in \{1,2,3\}$）+ 共享退出门 | 待启动 | [plan/phases.md](plan/phases.md) |
+| **Phase 3** | 中途信息注入与修正动力学因果检验（`inject_contra` / `inject_new`） | 待启动 | [plan/phases.md](plan/phases.md) |
+
+---
+
+## 四、快速开始（Quick Start）
+
+### 1. 安装实验包并运行本地单元测试
+
+```bash
+cd experiments
+pip install -e ".[dev]"
+pytest -q
 ```
-docs/        研究笔记、分析、蓝图与讲义源文件
-plan/        分阶段实验计划
-papers/      文献清单
-experiments/ 实验代码与配置（数据与模型权重不入库，见 .gitignore）
+
+### 2. 生成 `Spoken-M1` 可控基准与推理/分析工具
+
+```bash
+# 生成 60 题平衡算术基准 Spoken-M1（Immediate-Easy / Delayed-Easy / Delayed-Hard 各 20 题）
+python phase0/make_spoken_m1.py --out data/raw/spoken_m1_60.jsonl
+
+# 合成双声道语音与对齐 JSON（支持 CosyVoice3 本地 / API 或测试 dummy 模式）
+python -m twl.data.build \
+  --input data/raw/spoken_m1_60.jsonl \
+  --out data/spoken_m1_qlast \
+  --role eval --layout question_last --sentence-gap 0.8 \
+  --tts dummy
+
+# GPU 端运行帧耗时测试、隐状态抽取与循环对照（详见 experiments/phase0/README.md）
+python phase0/personaplex_probe.py timing --k 1 --input-wav sample.wav --out runs/p0_timing_k1.json
+python phase0/analyze_probes.py \
+  --data data/spoken_m1_qlast \
+  --states-dir runs/states_m1 \
+  --transcripts runs/states_m1/asr.jsonl \
+  --out runs/analysis_spoken_m1.json
 ```
 
-## 当前状态（2026-12-02）
+更多脚本说明与端到端一键脚本见 [experiments/README.md](experiments/README.md) 与 [experiments/phase0/README.md](experiments/phase0/README.md)。
 
-- **Phase 0 零训练探针已全部完成并出结果**（见 `docs/07-phase0-results-2026-12-01.md`）：
-  - RTX 4090D 静态 CUDA Graph 下，80 ms 帧预算内中段半区循环上限实测为 **$k_{\max}=3$**（`k=1..4` 整步 p95 为 `42.39 / 55.50 / 69.28 / 81.71 ms`）；动态迭代需预捕获多静态 Graph 按帧分派。
-  - 自建可控 60 题算术基准 `Spoken-M1` 上，冻结 PersonaPlex-7B 原生 `k=1` 准确率 **`36.67%`**（`delayed_easy=70%`），话权探针 $f$ 第 28 层 AUC **`0.9174`**、能力探针 $c_{\mathrm{comp}}$ 第 31 层 **`0.7835`**、可答就绪 $c_{\mathrm{read}}$ **`0.9188`**；同时实证无训直接循环或离线无约束硬切均无法压降抢答，确立直接转入 Phase 1 闭环微调的依据。
-- **Phase 1 离线源码兼容审计与配方设计已完成**（见 `docs/08-phase1-design-2026-12-02.md`）：逐行核查 `moshi-finetune` × `PersonaPlex-7B` × `DuplexPO_official` 源码，明确 LoRA 适配层、系统提示前缀与 `Interleaver` 顺序去碰撞方案，以及 2,400 条混合训练配方。
-- 横切数据与评测管线骨架已在 `experiments/twl/` 跑通真机合成（Fun-CosyVoice3-0.5B）与推理评测（`experiments/phase0/`）。
-- 下一步：在本地完成 `spoken_reasoning.py` 去碰撞修订、`personaplex_lora_adapter.py` 与 CPU 冒烟测试后，上单卡 80 GB 做 10 分钟兼容冒烟验证再启动正式训练。
+---
 
-### 2026-11-25 状态（存档）
+## 五、仓库目录与阅读索引
 
-- 9 月底至今的进展没有覆盖三条空白，但证实了两条前提：听窗有空闲算力；开口门的置信度、话权两因子各自可从冻结模型残差流读出（见 `docs/05`）。
-- 路线定稿建议（`docs/06`）：新 **Phase 0 = 冻结 PersonaPlex 上的零训练探针**（帧预算内循环次数上限 + 两因子组合门离线证据）；显式基线瘦身为 RUBATO 填充语占位布局；RL 用 DuplexPO 官方包 + Window Likelihood。
-- 更正：PersonaPlex 官方仓库只有推理代码，微调走 moshi-finetune（兼容性待确认）。
+```text
+├── docs/          调研历程、技术分析、阶段实证报告、蓝图与讲义
+├── plan/          分阶段实验计划与进度勾选清单
+├── papers/        重点论文追踪与精读清单
+├── experiments/   全双工双声道合成、时机评测、探针提取与门控分析代码（数据与权重不入库）
+├── LICENSE        MIT 开源协议
+└── README.md
+```
 
-### 2026-09-20 状态（存档）
+| 材料 | 路径 | 内容摘要 |
+|---|---|---|
+| **研究蓝图（HTML）** | [docs/blueprint/research-blueprint.html](docs/blueprint/research-blueprint.html) | 目标与假设、三条研究线、合成点、目标模型帧流、Phase 0–3 全局图景 |
+| 研究历程恢复 | [docs/00-research-recap.md](docs/00-research-recap.md) | 按日期梳理项目起点、文献调研、路线修订与阶段实测摘要 |
+| **研发路线定稿建议（2026-11-25）** | [docs/06-route-final-2026-11-25.md](docs/06-route-final-2026-11-25.md) | 三条可证伪假设、Phase 0–3 重排、基座与评测定稿 |
+| **阶段零实证报告（2026-12-01）** | [docs/07-phase0-results-2026-12-01.md](docs/07-phase0-results-2026-12-01.md) | 4090D $k_{\max}=3$ 帧预算、Spoken-M1 无训循环对照、L28/L31 双因子探针实测 |
+| **Phase 1 设计与兼容审计（2026-12-02）** | [docs/08-phase1-design-2026-12-02.md](docs/08-phase1-design-2026-12-02.md) | `moshi-finetune` × `PersonaPlex-7B` × `DuplexPO` 源码兼容矩阵与 2,400 条训练配方 |
+| 分阶段实验计划 | [plan/phases.md](plan/phases.md) | 横切管线与 Phase 0–3 检查清单及最新勾选项 |
+| 文献清单 | [papers/reading-list.md](papers/reading-list.md) | arXiv 核心论文索引与精读笔记 |
+| 早期研究与基座分析笔记 | [docs/01](docs/01-research-notes-2026-09-15.md) · [02](docs/02-merged-analysis-2026-09-15.md) · [03](docs/03-stepaudio3-2026-09-20.md) · [04](docs/04-think-aloud-2026-09-27.md) · [05](docs/05-arxiv-update-2026-11-25.md) | RetroThinker、FLAIR、StepAudio 3、Think Aloud 及 arXiv 最新进展梳理 |
+| 内部背景讲义与手册（HTML） | [讲义一](docs/lectures/01-from-prefill-to-full-duplex.html) · [讲义二](docs/lectures/02-from-transformer-to-omni.html) · [部件手册](docs/lectures/03-llm-parts-manual.html) | 《从 Prefill 到全双工》《从 Transformer 到全模态》《LLM 部件手册》 |
 
-- 文献与方向已收敛（见蓝图第 2–3 节）：五个部件中「听时潜思考」可直接复用 FLAIR；「帧内深度循环 + 预算停机」「潜思考可观测」是空白；「自验证修正」「开口门」各有一半。
-- 下一步是 **Phase 0**：在 PersonaPlex 上复现 RetroThinker，并做「显式不截断 / 显式截断 / 潜继续」三种思考放置策略的 accuracy–latency 对照；评测集与双通道数据管线从第一天开始建。
-- 资源判断：一张 80GB 卡（LoRA）可完成 Phase 0–2；数据几十到几百小时合成；瓶颈是任务设计与监督信号，不是算力。
+---
 
-## 相关仓库
+## 六、开源协议与第三方声明
 
-- `~/dev/projects/duplex-voice-agent` —— 全双工语音 Agent 网关（工程，基于云端模型），本研究的具身侧落点之一。
-- `~/dev/npm/realtime-customer-service` —— AI 语音客服系统（工程，级联架构），本研究的客服侧落点；其「抢跑 + 观察窗 + redo」机制是本研究的工程起点。
+- 本仓库全部原创代码、实验脚本与研究文档均采用 [MIT License](LICENSE) 开源发布。
+- 本仓库不包含任何第三方模型权重、语音合成产物或外部基准原始数据；实验中所涉及的第三方模型与数据集（包括但不限于 `nvidia/personaplex-7b-v1`、`Fun-CosyVoice3-0.5B`、`kyutai-labs/moshi-finetune`、`DuplexPO` 及 GSM8K 等）版权与使用条款均归各自原作者或发行方所有，复现实验时请自行遵照其上游开源/模型许可协议获取与使用。
