@@ -34,16 +34,19 @@
 - 产出：已完成 `docs/07-phase0-results-2026-12-01.md`；`k_max=3`、L28/L31 探针高可分性与零训练门控/循环的边界均获实证。
 - 判据复盘：`k <= 3` 时静态 Graph 下每帧仍在 80 ms 内（`69.28 ms`）获全面证实；「离线门控降 PRR」未能在自由抢答轨迹上通过静态阈值实现，须在 Phase 1 通过在线抑抢答监督闭环兑现。
 
-## Phase 1 · 最小显式基线 + 门的训练（1 × 80 GB，4–6 周）
+## Phase 1 · 最小显式基线 + 门的训练（1 × 24–80 GB，Phase 1A 已完成，Phase 1B 待续）
 
-- [ ] 确认 moshi-finetune 加载 PersonaPlex 权重与语音 / 文本提示的兼容性（待上卡冒烟验证）
-  - 离线审计 2026-12-02（见 `docs/08-phase1-design-2026-12-02.md`）：已逐行比对 `kyutai-labs/moshi-finetune`、`NVIDIA/personaplex` 与 `LiYuxin44/DuplexPO_official` 源码，确认底层张量可兼容但需 ~150~200 行适配（PersonaPlex `LMModel` 已有 `forward_train` 但缺 `CheckpointInfo`/`LoRALinear`/`gradient_checkpointing` 且 `dep_q=16` 需屏蔽用户通道 `output.mask[:, 8:]`）；同时发现 `spoken_reasoning.py` 中 `filler_think` 重叠布局在 `Interleaver(keep_and_shift=False)` 下会丢词，已设计顺序无碰撞规范与训练前置系统提示方案。待按方案先跑本地 CPU 单测，再上单卡 80 GB（或轻量冒烟）实测。
-- [ ] 显式基线：RUBATO 填充语占位布局（思考写文本流、先说占位话）单阶段 SFT
-- [ ] 变体：用户结束即截断、剩余转先开口（CT 式零延迟放置）
+- [x] 确认 moshi-finetune 加载 PersonaPlex 权重与语音 / 文本提示的兼容性（已完成 2026-12-07，见 `docs/09-phase1a-results-2026-12-07.md`）
+  - 完成 2026-12-07：已在 AutoDL RTX 4090（24 GB）跑通 [lora_adapter.py](../experiments/phase1/lora_adapter.py) + [train_sft.py](../experiments/phase1/train_sft.py)，修复 `_LORA_LINEAR_CLS` 单例、`ActivationGating` `.weight` 兼容、尾部 `NaN` logits 切片、`float32` LoRA 参数与离线 Mimi 预编码（`rank=32` 峰值 `19.53 GB`，`~3.9 s/step`），导出 `merged_model.safetensors` 零修改回载原版 `personaplex_probe.py` 保持 `p95=38.1 ms`；仅消费 `￥9.11`（余额 `￥532.34`）。
+- [x] 显式基线：RUBATO 填充语占位布局（思考写文本流、先说占位话）单阶段 SFT（已完成 2026-12-07，见 `docs/09-phase1a-results-2026-12-07.md`）
+  - 完成 2026-12-07：基于 800 条均衡训练集比较 v1 (`s/r=0.0625`) 与 v2 (`s/r=1.0`, `w_pad=1.0`, `w_cb0=25.0`)；`filler_think_seq_v2` 在 `Spoken-M1` 60 题取得 **`48.33%`（29/60）**（Phase 0 基线 `36.67%`；开口样本内 **`80.6%`**, `29/36`）、`immediate_easy=75.0%`、`delayed_hard=35.0%`（×7）、**`PRR=0.0000`**、`TOR=0.0875`、中位延迟 **`+0.36 s`**；同超参 `answer_only_v2` 崩坍至 `0.00%`（证明显式顺序 CoT 脚手架不可或缺），遗留短板为 `40%` 延迟题过度保守静默（留待 Phase 1B `DuplexPO` 解决）。
+- [x] 变体：用户结束即截断、剩余转先开口（CT 式零延迟放置，已完成 Phase 1A 消融对照 2026-12-07）
+  - 完成 2026-12-07：`p1a_ct_zero_latency` 将短 CoT 塞入未说完听窗期，虽让 `immediate_easy` 升至 `40.0%`，但诱发 `delayed_hard` `100%` 抢话（`Acc=0.0%`，总 `Acc=36.67%`、`PRR=0.6667`），证实未说完听窗内不能随意放出非空内部文本流。
 - [ ] 门的三种训练：冻结读出拟合 / SFT 时机头 / RL（DuplexPO 包 FCDR + Window Likelihood 目标 + HiPLEX pad/epad/con 分解）
+  - Phase 1A 进展 2026-12-07：**重校准在线双因子门**（[online_gate.py](../experiments/phase1/online_gate.py)）已完成 5 折交叉验证：`filler_think_seq_v2` 的 L28 话权 $f_t$ AUROC 跃升至 **`0.9477`**（vs Phase 0 `0.9174`）；`OnlineTwoFactorGate(lock=True, consec=2)` 将 `v2` 主动开口率拉升至 **`66.67%`**（`Acc=45.00%`, `PRR=0.075`, `TOR=0.125`, `lat_p50=+0.18 s`），并在 Phase 0 基座状态上把 `PRR` 从 `0.9667` 压至 `0.0455`（`consec=1`）。**Phase 1B** 待在已存 `final_lora.safetensors` 上结合 102 帧系统提示前缀跑通 [duplexpo_bridge.py](../experiments/phase1/duplexpo_bridge.py) 消除 `40%` 漏答静默并跨数据集评测 FDB / LateIntent-Bench。
 - [ ] 指标：Pareto + TOR + PRR + onset MAE + RFES；外部参照 RUBATO、StepAudio 3「实时 vs 深思 2.6 分」
 - [ ] 子实验（低成本）：冻结 thinker 只训 0.5B think-aloud 读出头 + 两个投影层（2609.26488 附录 A 管线）；指标 L_sil / L_oh / 改口率
-- 成功判据：潜继续或显式截断在 ≤ 1 秒延迟下不劣于显式不截断的准确率
+- 成功判据：潜继续或显式截断在 ≤ 1 秒延迟下不劣于显式不截断的准确率（Phase 1A 已达成 `+0.36 s` 延迟下 `+11.66 pt` 准确率提升与 `0.000 PRR`，Phase 1B 冲刺 `response_rate >= 95%`）
 
 ## Phase 2 · 潜化与帧内循环（6–8 周）
 

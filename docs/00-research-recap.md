@@ -1,4 +1,4 @@
-# 研究历程恢复（截至 2026-12-02）
+# 研究历程恢复（截至 2026-12-07）
 
 按时间顺序恢复本研究的来龙去脉与每一步的结论，供后续会话快速接手。详细内容以各日期文件与蓝图为准。
 
@@ -54,9 +54,17 @@ arXiv API 检索 2026-09-25 ~ 11-25 共 539 篇，精读约 70 篇。三条空�
 - **微调兼容诊断**：PersonaPlex `LMModel` 内置同构 `forward_train`，但缺少 `CheckpointInfo`、`LoRALinear`、`gradient_checkpointing` 及 `condition_provider`，且 `dep_q=16`（含用户侧 8 个声学码本）若直接传入 `compute_loss_with_mask` 会白耗梯度，可通过约 150~200 行适配层（屏蔽 `output.mask[:, 8:]` + 合并权重导出）兼容；发现 `filler_think` 重叠时间线与 `Interleaver(keep_and_shift=False)` 碰撞隐患，制定顺序低速 CoT + 前端系统提示前缀掩码方案。
 - **Phase 1 数据与门控接入**：设计 2,400 条合成配方（`Spoken-M1-Train` 1,200 + `Spoken-GSM8K-Train` 800 + 纯听防抢答负样本 400）；敲定 L28/L31 在线重校准探针、SFT 时机头与接入 `DuplexPO_official`（`FCDRConfig` + `torch_batch_loss`，LoRA 学习率约 `1e-4`）的三条递进路径；单卡显存对标 `moshi-finetune` 1×H100 峰值 `39.6 GB`，建议选用单卡 80 GB 并先跑 10 分钟冒烟验证 [待验证]。
 
+## 2026-12-07 · Phase 1A 单卡 4090 SFT 消融与在线双因子门实证（`docs/09-phase1a-results-2026-12-07.md`）
+
+以仅 **`￥9.11`** 算力（AutoDL RTX 4090 24 GB，余额 `￥541.45 -> ￥532.34`）完成 Phase 1A 全部 SFT 对照与重校准在线门控验证：
+- **单卡 24 GB 兼容跑通**：修复 `_LORA_LINEAR_CLS` 单例、`ActivationGating` 直接访问 `.weight` 报错、尾部 `NaN` logits 切片、`float32` LoRA 与梯度检查点后，`rank=32` 峰值显存仅 **`19.53 GB`**（`~3.9~4.1 s/step`），合并导出的 `merged_model.safetensors` 零修改回载原版 `personaplex_probe.py` 维持 `p95=38.13 ms`。
+- **`filler_think_seq_v2` 零抢话突破与纯答案崩塌对照**：在修复 LoRA 有效缩放（`s/r: 0.0625 -> 1.0`）与平衡静音损失（`w_pad=1.0, w_cb0=25.0`）的相同 350 步预算下，`p1a_filler_think_seq_v2` 在 `Spoken-M1` 60 题取得 **`Acc=48.33%`**（开口样本内 **`80.6%`**, `immediate_easy=75.0%`, `delayed_hard=35.0%`）、**`PRR=0.0000`**（60 题零抢话）、`TOR=0.0875`、中位延迟 `+0.36 s`；而同超参去掉 CoT 的 `answer_only_v2` 准确率直接崩坍至 `0.00%`，`ct_zero_latency` 在听窗提前插思考词导致 `delayed_hard` `PRR=1.00, Acc=0.0%`。
+- **表征锐化与在线门闭环**：SFT 后 L28 话权方向 $f_t$ 5 折 AUROC 从 `0.9174` 升至 **`0.9477`**；重校准 `OnlineTwoFactorGate(lock=True, consec=2)` 在严格 OOF 阈值下把 `v2` 开口覆盖率从 `60.0%` 推至 **`66.67%`**（`Acc=45.0%`, `PRR=0.075`, `lat_p50=+0.18 s`），并在 Phase 0 基座上把 `PRR` 从 `0.9667` 压低至 `0.0455`（`consec=1`）。
+- **下步切入 Phase 1B**：`filler_think_seq_v2` 仍有 `40%` 延迟样本因静态静音权重过重而保持全静默超时（`response_rate=60%`），待接入 102 帧系统提示前缀掩码 + `DuplexPO` 回合窗口强化学习补全响应覆盖。
+
 ## 当前结论
 
-- **已实证成立**：4090D 单帧存在最多 $k_{\max}=3$ 次半区循环的算力余量；冻结 PersonaPlex 第 28/31 层残差流可高可分地线性读出话权、算术能力置信度与可答就绪度。
-- **已有可复用**：听时潜思考（FLAIR 机制与训练目标）、显式自修正（RetroThinker 配方）、开口时机的 SFT/RL 训练（FLAIR-G / DuplexPO）、量产级全双工数据配方（StepAudio 3、BayLing）。
-- **空白即贡献点**：时间 × 深度二维潜推理 + 帧预算停机；潜空间修正动力学及其度量（含「已说出的进度话被后续推理否定」的改口率）；置信度 × 话权双因子开口门与停机门的统一；潜思考可观测 readout（显式 CoT 上已有 2609.26488 的读出头可参照）；中途信息注入基准与中文电话域基准。
-- **下一步**：按 `docs/08` 在本地实现 `spoken_reasoning.py` 碰撞修复、`personaplex_lora_adapter.py` 与训练数据构造器并跑通 CPU 冒烟测试，确认后上单卡 80 GB 做 10 分钟兼容验证再放量 SFT/RL。
+- **已实证成立**：4090/4090D 单帧存在 $k_{\max}=3$ 次半区循环余量；冻结与微调 PersonaPlex 残差流可在 L28/L31（及 L22）高可分读出话权与就绪度；**24 GB 单卡 LoRA SFT + 无碰撞 `filler_think_seq` 布局 + 重校准在线双因子门**可将 `Spoken-M1` 准确率从 `36.67%` 推升至 `48.33%` 并将抢话率从 `0.6833` 压降至 **`0.0000`**（同时证实纯答案强纠偏会破坏多步计算至 `0.00%`）。
+- **已有可复用**：本地 800×3 `tts_cache` 音频缓存与无泄漏训练集、`p1a_filler_think_seq_v2` LoRA 检查点、5 折重校准 `OnlineTwoFactorGate` 与对齐 `DuplexPO_official` 数值的 `duplexpo_bridge.py`。
+- **空白与待解**：消除静态 SFT 遗留的 `40%` 延迟静默漏答（`response_rate 60% -> 95%+`），并推进到时间 × 深度二维潜推理、多静态图动态循环与潜空间修正动力学验证。
+- **下一步（Phase 1B）**：在 `p1a_filler_think_seq_v2` 上对齐 102 帧 `NATF2` 前缀与 `DuplexPO`（[duplexpo_bridge.py](../experiments/phase1/duplexpo_bridge.py)）闭环训练，对停顿抢话与静默漏答施加明确窗口负惩罚，完成后测全量 `Spoken-M1`、LateIntent-Bench 与 FDB 基准。

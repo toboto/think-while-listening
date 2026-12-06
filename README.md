@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](experiments/pyproject.toml)
-[![Stage: Phase 0 Complete](https://img.shields.io/badge/Stage-Phase%200%20Complete-2EA44F.svg)](docs/07-phase0-results-2026-12-01.md)
+[![Stage: Phase 1A Complete](https://img.shields.io/badge/Stage-Phase%201A%20Complete-2EA44F.svg)](docs/09-phase1a-results-2026-12-07.md)
 
 ---
 
@@ -33,6 +33,16 @@
 | **零训练听帧中段循环对照** | 在 `Spoken-M1` 前 30 题配对（10+10+10）上，直接对冻结权重重复中段层 $k=2,3$ 虽让首句条件全齐的 `immediate_easy` 准确率升至 **`30% → 40% → 50%`**，但未受训的残差回退使模型在第 0 帧滑入通用寒暄吸引子，总 `PRR` 升至 **`1.00`**、`delayed_easy` 跌至 `20%~30%`。 | 证实**算力空间存在但不可无训硬循环**，必须进入 SFT/潜推理适配训练。 |
 | **残差流双因子线性探针** | 5 折交叉验证 OOF ROC-AUC：话权方向 $f_t$（未来 800 ms 开口预判）一致在 **Layer 28** 达峰（`Spoken-M1` **`0.9174`**、GSM8K **`0.8832`**）；置信度能力 $c_{\mathrm{comp}}$（`user_end` 预测对错）在 **Layer 31** 达 **`0.7835`**、可答就绪 $c_{\mathrm{read}}$ 达 **`0.9188`**。 | 明确 Phase 1 门控读出头的先验层索引（L28 / L31），同时离线无约束硬切暴露的初帧分布外误触发说明必须接入在线静音闭环训练。 |
 
+### Phase 1A 实证亮点（单卡 RTX 4090 24 GB LoRA 微调与重校准门，2026-12-07）
+
+完整实验设置、消融与案例对比见 [docs/09-phase1a-results-2026-12-07.md](docs/09-phase1a-results-2026-12-07.md)：
+
+| 实验组 / 对比维度 | 核心实测结果（`Spoken-M1` 60 题, `k=1`） | 关键发现 |
+|---|---|---|
+| **`p1a_filler_think_seq_v2` (★ 最优)** | 总准确率 **`48.33%`**（开口样本内 **`80.6%`**, `29/36`），**`PRR = 0.0000`**（0 抢话），`TOR = 0.0875`，中位延迟 **`+0.36 s`**；`immediate_easy = 75.0%`、`delayed_hard = 35.0%`（vs Phase 0 `5.0%`, ×7） | 在 `24 GB` 单卡上仅 `19.53 GB` 峰值显存与 `￥9.11` 总耗即验证了「占位语 + 静音低速思维链」可大幅提智且零抢话（仅遗留 40% 保守静默待 Phase 1B DuplexPO 消除）。 |
+| **同超参对照 `p1a_answer_only_v2`** | 准确率跌至 **`0.00%`（0/60）**，开口覆盖率萎缩至 `21.67%` | 证实在强力抑抢话纠偏下，显式 CoT 脚手架是保住算术推理链条的严格必要条件。 |
+| **重校准 `OnlineTwoFactorGate` (5 折 OOF)** | SFT 后 **Layer 28** 话权方向 AUROC 升至 **`0.9477`**（`+3.03 pt`）；`lock=True, consec=2` 将 `v2` 开口覆盖率推高至 **`66.67%`**（`Acc = 45.0%`, `PRR = 0.075`, `Latency_p50 = +0.18 s`），并在 Phase 0 基座上将 `PRR` 从 `0.9667` 压至 `0.0455` | 彻底解决 Phase 0 遗留的首帧分布外误触发问题。 |
+
 ---
 
 ## 三、分阶段路线图（Phase 0–3）
@@ -42,7 +52,7 @@
 | 阶段 | 核心目标 | 当前状态 | 关键文档 |
 |---|---|---|---|
 | **Phase 0** | 冻结 PersonaPlex 零训练探针（帧预算上限 + 双因子线性读出） | **已完成（2026-12-01）** | [docs/07-phase0-results-2026-12-01.md](docs/07-phase0-results-2026-12-01.md) |
-| **Phase 1** | 最小显式思考基线（RUBATO 占位 vs 零延迟截断）+ 在线双因子开口门训练（SFT & DuplexPO GRPO） | **离线源码审计与配方设计完成（2026-12-02）** | [docs/08-phase1-design-2026-12-02.md](docs/08-phase1-design-2026-12-02.md) |
+| **Phase 1** | 最小显式思考基线（RUBATO 占位 vs 零延迟截断）+ 在线双因子开口门训练（SFT & DuplexPO GRPO） | **Phase 1A 完成（2026-12-07：`PRR=0.000`, `Acc=48.33%`）· Phase 1B DuplexPO 待续** | [docs/09-phase1a-results-2026-12-07.md](docs/09-phase1a-results-2026-12-07.md) · [docs/08](docs/08-phase1-design-2026-12-02.md) |
 | **Phase 2** | 潜空间思考 + 多静态 CUDA Graph 帧内自适应深度循环（$k \in \{1,2,3\}$）+ 共享退出门 | 待启动 | [plan/phases.md](plan/phases.md) |
 | **Phase 3** | 中途信息注入与修正动力学因果检验（`inject_contra` / `inject_new`） | 待启动 | [plan/phases.md](plan/phases.md) |
 
@@ -101,6 +111,7 @@ python phase0/analyze_probes.py \
 | 研究历程恢复 | [docs/00-research-recap.md](docs/00-research-recap.md) | 按日期梳理项目起点、文献调研、路线修订与阶段实测摘要 |
 | **研发路线定稿建议（2026-11-25）** | [docs/06-route-final-2026-11-25.md](docs/06-route-final-2026-11-25.md) | 三条可证伪假设、Phase 0–3 重排、基座与评测定稿 |
 | **阶段零实证报告（2026-12-01）** | [docs/07-phase0-results-2026-12-01.md](docs/07-phase0-results-2026-12-01.md) | 4090D $k_{\max}=3$ 帧预算、Spoken-M1 无训循环对照、L28/L31 双因子探针实测 |
+| **Phase 1 实证报告（2026-12-07）** | [docs/09-phase1a-results-2026-12-07.md](docs/09-phase1a-results-2026-12-07.md) | 单卡 24 GB RTX 4090 LoRA SFT 消融（`Acc 48.33%`, `PRR 0.0000` vs 纯答案 `0.00%`）与重校准在线门验证 |
 | **Phase 1 设计与兼容审计（2026-12-02）** | [docs/08-phase1-design-2026-12-02.md](docs/08-phase1-design-2026-12-02.md) | `moshi-finetune` × `PersonaPlex-7B` × `DuplexPO` 源码兼容矩阵与 2,400 条训练配方 |
 | 分阶段实验计划 | [plan/phases.md](plan/phases.md) | 横切管线与 Phase 0–3 检查清单及最新勾选项 |
 | 文献清单 | [papers/reading-list.md](papers/reading-list.md) | arXiv 核心论文索引与精读笔记 |
