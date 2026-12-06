@@ -92,26 +92,66 @@ def build_eval_script(item: dict, layout: Layout = "question_last", sid: str | N
     )
 
 
-def build_train_script(item: dict, layout: Layout = "question_last", sid: str | None = None,
-                       style: Literal["answer_only", "filler_think"] = "answer_only",
-                       filler: str = "Let me work that out.", think_rate: float = 12.5,
-                       response_gap: float = 0.3) -> DialogueScript:
-    """style=filler_think 即 RUBATO 的「思考按音频速度走 + 占位话」布局：
-    CoT 写进模型文本流（每帧约 1 词，think_rate=12.5 词/秒），先说占位话，想完再说答案。"""
-    s = build_eval_script(item, layout, sid)
+def build_train_script(
+    item: dict,
+    layout: Layout = "question_last",
+    sid: str | None = None,
+    style: Literal["answer_only", "filler_think", "filler_think_seq", "ct_zero_latency"] = "answer_only",
+    filler: str = "Let me work that out.",
+    think_rate: float = 12.5,
+    response_gap: float = 0.3,
+    sentence_gap: float = 0.25,
+) -> DialogueScript:
+    """构造多风格训练剧本（均保持模型文本流与音频对齐口径一致）：
+    - answer_only：用户说完直接报答案；
+    - filler_think：原 RUBATO 并行版（CoT 从 user_end 起与占位话并行，保留兼容老测试）；
+    - filler_think_seq：无碰撞顺序 RUBATO 版（占位话 → 静音低速文本 CoT → 答案，杜绝 Interleaver 覆盖丢词）；
+    - ct_zero_latency：听时起手 / 零延迟截断变体（若可答后仍有用户尾句则先放听窗思考，否则短收口并在 <1s 内直接开口）。
+    """
+    s = build_eval_script(item, layout, sid, sentence_gap=sentence_gap)
     s.meta["role"] = "train"
+    s.meta["style"] = style
     last_user = len(s.turns) - 1
     answer = f"The answer is {s.meta['gold']}."
     if style == "answer_only":
         s.turns.append(Turn("model", answer, anchor=last_user, gap=response_gap))
         return s
-    n_think = len(split_words(s.meta["cot"]))
-    think_dur = max(n_think / think_rate, 0.5)
-    s.turns.append(Turn("model", filler, kind="filler", anchor=last_user, gap=response_gap))
-    s.think.append(ThinkSpan(s.meta["cot"], anchor=last_user, anchor_point="end", offset=0.0, duration=think_dur))
-    s.turns.append(Turn("model", answer, anchor=last_user, gap=think_dur + 0.2))
-    s.meta["style"] = style
-    return s
+
+    if style == "filler_think":
+        n_think = len(split_words(s.meta["cot"]))
+        think_dur = max(n_think / think_rate, 0.5)
+        s.turns.append(Turn("model", filler, kind="filler", anchor=last_user, gap=response_gap))
+        s.think.append(ThinkSpan(s.meta["cot"], anchor=last_user, anchor_point="end", offset=0.0, duration=think_dur))
+        s.turns.append(Turn("model", answer, anchor=last_user, gap=think_dur + 0.2))
+        return s
+
+    if style == "filler_think_seq":
+        cot_words = split_words(s.meta["cot"])
+        eff_rate = min(float(think_rate), 5.5)
+        think_dur = max(len(cot_words) / max(eff_rate, 0.5), 0.4)
+        s.turns.append(Turn("model", filler, kind="filler", anchor=last_user, gap=response_gap))
+        filler_idx = len(s.turns) - 1
+        s.think.append(ThinkSpan(s.meta["cot"], anchor=filler_idx, anchor_point="end", offset=0.08, duration=think_dur))
+        s.turns.append(Turn("model", answer, anchor=filler_idx, anchor_point="end", gap=0.08 + think_dur + 0.2))
+        return s
+
+    if style == "ct_zero_latency":
+        ans_turn = next((e.turn for e in s.events if e.kind == "answerable"), last_user)
+        cot_words = split_words(s.meta["cot"])
+        short_cot = " ".join(cot_words[-6:]) if cot_words else f"= {s.meta['gold']}"
+        short_words = split_words(short_cot)
+        short_dur = max(len(short_words) / 5.5, 0.32)
+        if ans_turn < last_user:
+            win_dur = min(short_dur, 1.0)
+            s.think.append(ThinkSpan(short_cot, anchor=ans_turn, anchor_point="end", offset=0.08, duration=win_dur))
+            s.turns.append(Turn("model", answer, anchor=last_user, gap=response_gap))
+        else:
+            tail_dur = min(short_dur, 0.56)
+            s.think.append(ThinkSpan(short_cot, anchor=last_user, anchor_point="end", offset=0.04, duration=tail_dur))
+            s.turns.append(Turn("model", answer, anchor=last_user, gap=0.04 + tail_dur + 0.12))
+        return s
+
+    raise ValueError(f"未知训练布局风格: {style}")
 
 
 REQUIRED_SENTS_PROMPT = """Given a spoken math word problem split into indexed sentences and its reference solution,

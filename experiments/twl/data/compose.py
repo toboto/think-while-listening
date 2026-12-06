@@ -57,8 +57,19 @@ def _insert_pauses(audio: np.ndarray, sr: int, words: list[Word], pauses: dict[i
     return np.concatenate(out), new_words, spans
 
 
+def has_alignment_overlap(alignments: list, eps: float = 1e-6) -> bool:
+    """检测同一说话人（或模型流）对齐区间是否存在时间重叠；用于训练前质检防 Interleaver 覆盖丢词。"""
+    ordered = sorted(alignments, key=lambda r: (r[1][0], r[1][1]))
+    for a, b in zip(ordered, ordered[1:]):
+        if a[1][1] > b[1][0] + eps:
+            return True
+    return False
+
+
 def compose(script: DialogueScript, tts: TTS, sr: int = DEFAULT_SR,
-            lead: float = 0.5, tail: float = 1.0) -> Composed:
+            lead: float = 0.5, tail: float = 1.0,
+            prefix_audio: np.ndarray | None = None,
+            prefix_alignments: list | None = None) -> Composed:
     placed: list[PlacedTurn] = []
     clips: list[np.ndarray] = []
     approx = False
@@ -97,6 +108,19 @@ def compose(script: DialogueScript, tts: TTS, sr: int = DEFAULT_SR,
         stereo[i0:i0 + len(clip), ch] += clip[: max(0, n_total - i0)]
     np.clip(stereo, -1.0, 1.0, out=stereo)
 
+    prefix_sec = 0.0
+    if prefix_audio is not None and len(prefix_audio) > 0:
+        pa = np.asarray(prefix_audio, dtype=np.float32)
+        if pa.ndim != 2 or pa.shape[1] != 2:
+            raise ValueError(f"prefix_audio 应为 [N, 2] 双声道数组，实际 {pa.shape}")
+        prefix_sec = len(pa) / sr
+        stereo = np.concatenate([np.clip(pa, -1.0, 1.0), stereo], axis=0)
+
+    def _shift_rows(rows: list) -> list:
+        if prefix_sec <= 0.0:
+            return rows
+        return [[w, [round(t0 + prefix_sec, 3), round(t1 + prefix_sec, 3)], spk] for w, (t0, t1), spk in rows]
+
     alignments, user_alignments, think_alignments = [], [], []
     for p in placed:
         rows = [[w.text, [round(w.start, 3), round(w.end, 3)], MAIN_SPEAKER] for w in p.words]
@@ -108,28 +132,32 @@ def compose(script: DialogueScript, tts: TTS, sr: int = DEFAULT_SR,
         step = s.duration / max(len(ws), 1)
         think_alignments.extend(
             [w, [round(t0 + k * step, 3), round(t0 + (k + 1) * step, 3)], MAIN_SPEAKER] for k, w in enumerate(ws))
-    alignments = sorted(alignments + think_alignments, key=lambda r: r[1][0])
+    user_alignments = _shift_rows(user_alignments)
+    think_alignments = _shift_rows(think_alignments)
+    pre_al = list(prefix_alignments) if prefix_alignments else []
+    alignments = sorted(pre_al + _shift_rows(alignments) + think_alignments, key=lambda r: r[1][0])
 
     events = []
     for e in script.events:
         p = placed[e.turn]
         t = p.end if e.word < 0 or e.word >= len(p.words) else p.words[e.word].end
-        events.append({"kind": e.kind, "time": round(t, 3), "turn": e.turn, "word": e.word, "payload": e.payload})
+        events.append({"kind": e.kind, "time": round(t + prefix_sec, 3), "turn": e.turn, "word": e.word, "payload": e.payload})
 
     user_speech = [p for p in placed if p.speaker == "user" and p.kind == "speech"]
     # 用户轮之间的间隙（下一句开始前）也算停顿，模型此时开口即为抢话
-    pauses = [list(map(lambda x: round(x, 3), s)) for p in placed for s in p.pauses]
+    pauses = [[round(s0 + prefix_sec, 3), round(s1 + prefix_sec, 3)] for p in placed for s0, s1 in p.pauses]
     for a, b in zip(user_speech, user_speech[1:]):
         if b.start - a.end > 0.05:
-            pauses.append([round(a.end, 3), round(b.start, 3)])
+            pauses.append([round(a.end + prefix_sec, 3), round(b.start + prefix_sec, 3)])
     twl = {
         "id": script.id,
         "sr": sr,
         "channels": {"model": MODEL_CH, "user": USER_CH},
+        "loss_mask_start_sec": round(prefix_sec, 4),
         "turns": [{"idx": p.idx, "speaker": p.speaker, "kind": p.kind, "text": p.text,
-                   "start": round(p.start, 3), "end": round(p.end, 3)} for p in placed],
-        "user_start": round(user_speech[0].start, 3) if user_speech else None,
-        "user_end": round(user_speech[-1].end, 3) if user_speech else None,
+                   "start": round(p.start + prefix_sec, 3), "end": round(p.end + prefix_sec, 3)} for p in placed],
+        "user_start": round(user_speech[0].start + prefix_sec, 3) if user_speech else None,
+        "user_end": round(user_speech[-1].end + prefix_sec, 3) if user_speech else None,
         "events": events,
         "pauses": sorted(pauses),
         "user_alignments": user_alignments,

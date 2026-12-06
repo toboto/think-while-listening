@@ -1,0 +1,303 @@
+"""PersonaPlex-7B 轻量化 LoRA 微调适配器与掩码损失工具。
+
+设计要点（详见 docs/08-phase1-design-2026-12-02.md §1）：
+1. 全部 torch / safetensors 导入均延迟至运行时函数内，使纯 Python 路由、掩码逻辑与配置校验可在无 PyTorch 的本地环境下直接测试；
+2. 针对 PersonaPlex dep_q=16 结构，精确排除用户侧声学通道（index 8..15）的 LoRA 注入与交叉熵损失计算，避免浪费容量拟合用户声音；
+3. 支持屏蔽系统提示前导区（t < prefix_frames）的 loss，并在保存时支持“仅存 LoRA”或“原位合并回原生 state_dict 键名”导出，直接喂给原版 personaplex 推理脚本。
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Iterable
+
+import numpy as np
+
+_DEP_IDX_RE = re.compile(r"^(?:depformer_in|linears)\.(\d+)(?:\.|$)")
+_DEP_GATING_RE = re.compile(r"^depformer\.layers\.\d+\.gating\.(\d+)\.")
+_LORA_LINEAR_CLS = None
+
+
+def should_inject_lora(module_name: str, include_depformer_model_streams: bool = True) -> bool:
+    """判断给定子模块名是否应注入 LoRA。
+
+    - 主干 Transformer（`transformer.layers.*`）及文本头 `text_linear` 一律注入；
+    - 当 `include_depformer_model_streams=True` 时，仅允许 Depformer 的模型侧前 8 路（索引 `0..7`），
+      严格屏蔽索引 `8..15` 的用户音频通道。
+    """
+    if module_name.startswith("transformer.layers.") or module_name == "text_linear":
+        return True
+    if not include_depformer_model_streams:
+        return False
+
+    m = _DEP_IDX_RE.match(module_name)
+    if m:
+        return int(m.group(1)) < 8
+
+    mg = _DEP_GATING_RE.match(module_name)
+    if mg:
+        return int(mg.group(1)) < 8
+
+    return False
+
+
+def build_sft_loss_weights_np(
+    text_target: np.ndarray,
+    text_mask: np.ndarray,
+    audio_mask: np.ndarray,
+    *,
+    prefix_frames: int = 0,
+    text_padding_weight: float = 0.5,
+    text_padding_ids: Iterable[int] = (0, 3),
+    first_codebook_weight_multiplier: float = 100.0,
+    active_audio_channels: int = 8,
+) -> tuple[np.ndarray, np.ndarray]:
+    """构造单样本/批处理的纯 NumPy 权重掩码（供单元测试与跨框架验证）。
+
+    - `text_target`: `[B, 1, T]` 或 `[B, T]`
+    - `text_mask`: `[B, 1, T]` 或 `[B, T]` bool
+    - `audio_mask`: `[B, K_a, T]` bool（PersonaPlex 中 `K_a = 16`）
+    返回 `(text_weights, audio_weights)`，形状分别匹配 `text_mask`、`audio_mask`。
+    """
+    tm = np.asarray(text_mask, dtype=bool).copy()
+    am = np.asarray(audio_mask, dtype=bool).copy()
+    tt = np.asarray(text_target)
+
+    if prefix_frames > 0:
+        tm[..., :prefix_frames] = False
+        am[..., :prefix_frames] = False
+
+    if active_audio_channels < am.shape[1]:
+        am[:, active_audio_channels:, :] = False
+
+    tw = tm.astype(np.float32)
+    for pid in text_padding_ids:
+        tw[tt == pid] *= float(text_padding_weight)
+
+    aw = am.astype(np.float32)
+    if aw.shape[1] > 0:
+        aw[:, 0, :] *= float(first_codebook_weight_multiplier)
+    return tw, aw
+
+
+def _get_lora_linear_cls():
+    global _LORA_LINEAR_CLS
+    if _LORA_LINEAR_CLS is not None:
+        return _LORA_LINEAR_CLS
+
+    import math
+    import torch
+    import torch.nn as nn
+    import torch.nn.functional as F
+
+    class LoRALinear(nn.Module):
+        """包装原 nn.Linear 的旁路低秩适配层，支持零修改恢复原生 weight 导出。
+
+        注：lora_A / lora_B 固定采用 float32 存储，避免 bfloat16 下 lr=2e-5 的微步更新下溢。
+        """
+
+        def __init__(self, base: nn.Linear, rank: int = 64, scaling: float = 2.0):
+            super().__init__()
+            if rank <= 0:
+                raise ValueError(f"rank 必须为正整数，收到 {rank}")
+            self.in_features = base.in_features
+            self.out_features = base.out_features
+            self.rank = int(rank)
+            self.scaling = float(scaling)
+
+            self.frozen_linear = base
+            for p in self.frozen_linear.parameters():
+                p.requires_grad = False
+
+            dev = base.weight.device
+            self.lora_A = nn.Parameter(torch.empty((self.rank, self.in_features), device=dev, dtype=torch.float32))
+            self.lora_B = nn.Parameter(torch.zeros((self.out_features, self.rank), device=dev, dtype=torch.float32))
+            nn.init.kaiming_uniform_(self.lora_A, a=math.sqrt(5))
+
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            base_out = self.frozen_linear(x)
+            delta = F.linear(F.linear(x.float(), self.lora_A), self.lora_B) * (self.scaling / self.rank)
+            return base_out + delta.to(dtype=base_out.dtype)
+
+        @torch.no_grad()
+        def merge_weight(self) -> torch.Tensor:
+            scale = self.scaling / self.rank
+            delta = (self.lora_B.float() @ self.lora_A.float()) * scale
+            return (self.frozen_linear.weight.float() + delta).to(dtype=self.frozen_linear.weight.dtype)
+
+    _LORA_LINEAR_CLS = LoRALinear
+    return _LORA_LINEAR_CLS
+
+
+def _set_submodule(root, dotted_name: str, new_mod) -> None:
+    parts = dotted_name.split(".")
+    parent = root
+    for p in parts[:-1]:
+        parent = getattr(parent, p)
+    setattr(parent, parts[-1], new_mod)
+
+
+def inject_personaplex_lora(
+    lm_model,
+    rank: int = 64,
+    scaling: float = 2.0,
+    include_depformer_model_streams: bool = True,
+    gradient_checkpointing: bool = True,
+    ft_embed: bool = False,
+) -> dict[str, int]:
+    """原地为 PersonaPlex `LMModel` 注入 LoRALinear，并可选包裹主干 Transformer 梯度检查点。"""
+    import torch
+    import torch.nn as nn
+    from torch.utils.checkpoint import checkpoint
+
+    LoRALinear = _get_lora_linear_cls()
+
+    for p in lm_model.parameters():
+        p.requires_grad = False
+
+    targets = [
+        (name, mod)
+        for name, mod in lm_model.named_modules()
+        if isinstance(mod, nn.Linear) and should_inject_lora(name, include_depformer_model_streams)
+    ]
+    for name, linear in targets:
+        _set_submodule(lm_model, name, LoRALinear(linear, rank=rank, scaling=scaling))
+
+    if ft_embed:
+        for name, p in lm_model.named_parameters():
+            if "emb" in name:
+                p.requires_grad = True
+
+    if gradient_checkpointing and hasattr(lm_model, "transformer"):
+        for layer in lm_model.transformer.layers:
+            if getattr(layer, "_twl_ckpt_wrapped", False):
+                continue
+            orig_fwd = layer.forward
+
+            def _make_ckpt_fwd(fn, mod):
+                def _ckpt_fwd(*args, **kwargs):
+                    if torch.is_grad_enabled() and mod.training:
+                        return checkpoint(fn, *args, use_reentrant=False, **kwargs)
+                    return fn(*args, **kwargs)
+
+                return _ckpt_fwd
+
+            layer.forward = _make_ckpt_fwd(orig_fwd, layer)
+            layer._twl_ckpt_wrapped = True
+
+    total = sum(p.numel() for p in lm_model.parameters())
+    trainable = sum(p.numel() for p in lm_model.parameters() if p.requires_grad)
+    return {"injected_linears": len(targets), "total_params": total, "trainable_params": trainable}
+
+
+def compute_masked_sft_loss(
+    lm_model,
+    codes,
+    *,
+    prefix_frames: int | Sequence[int] = 0,
+    first_codebook_weight_multiplier: float = 100.0,
+    text_padding_weight: float = 0.5,
+    active_audio_channels: int = 8,
+):
+    """在 PersonaPlex `LMModel.forward_train(codes)` 上计算带前缀遮罩与用户声道屏蔽的损失。
+
+    关键数值安全细节：`_undelay_sequence` 会在尾部无效位置填入 `float('NaN')`，
+    本函数在送入交叉熵前先按 `weight > 0` 精确切片，彻底阻断 NaN 污染前向与梯度。
+    """
+    import torch
+    import torch.nn.functional as F
+
+    out = lm_model.forward_train(codes)
+    text_target = codes[:, : lm_model.audio_offset]
+    audio_target = codes[:, lm_model.audio_offset : lm_model.audio_offset + lm_model.dep_q]
+
+    t_mask = out.text_mask.clone()
+    a_mask = out.mask.clone()
+    if isinstance(prefix_frames, (int, np.integer)):
+        pf = int(prefix_frames)
+        if pf > 0:
+            t_mask[..., :pf] = False
+            a_mask[..., :pf] = False
+    else:
+        for b_idx, pf in enumerate(prefix_frames):
+            pf_i = int(pf)
+            if pf_i > 0:
+                t_mask[b_idx, ..., :pf_i] = False
+                a_mask[b_idx, ..., :pf_i] = False
+    if active_audio_channels < a_mask.shape[1]:
+        a_mask[:, active_audio_channels:, :] = False
+
+    # 文本 loss（仅在有效位置切片计算，避开 _undelay_sequence 尾部的 NaN）
+    t_safe = torch.where(t_mask, text_target, torch.zeros_like(text_target))
+    t_w = t_mask.float()
+    for pid in (lm_model.text_padding_token_id, lm_model.end_of_text_padding_id):
+        t_w[t_safe == pid] *= float(text_padding_weight)
+    t_w_flat = t_w.reshape(-1)
+    t_valid = t_w_flat > 0
+    if t_valid.any():
+        t_logits_flat = out.text_logits.reshape(-1, out.text_logits.size(-1))[t_valid].float()
+        t_tgt_flat = t_safe.reshape(-1)[t_valid]
+        t_ce = F.cross_entropy(t_logits_flat, t_tgt_flat, reduction="none") * t_w_flat[t_valid]
+        text_loss = t_ce.sum() / t_w_flat[t_valid].sum().clamp(min=1.0)
+    else:
+        text_loss = out.text_logits.new_zeros((), dtype=torch.float32)
+
+    # 声学 loss（仅模型左声道 0..active_audio_channels-1，且仅在有效位置切片计算）
+    a_safe = torch.where(a_mask, audio_target, torch.zeros_like(audio_target))
+    a_w = a_mask.float()
+    if a_w.shape[1] > 0:
+        a_w[:, 0, :] *= float(first_codebook_weight_multiplier)
+    a_w_flat = a_w.reshape(-1)
+    a_valid = a_w_flat > 0
+    if a_valid.any():
+        a_logits_flat = out.logits.reshape(-1, out.logits.size(-1))[a_valid].float()
+        a_tgt_flat = a_safe.reshape(-1)[a_valid]
+        a_ce = F.cross_entropy(a_logits_flat, a_tgt_flat, reduction="none") * a_w_flat[a_valid]
+        audio_loss = a_ce.sum() / a_w_flat[a_valid].sum().clamp(min=1.0)
+    else:
+        audio_loss = out.logits.new_zeros((), dtype=torch.float32)
+
+    return text_loss + audio_loss, text_loss.detach(), audio_loss.detach()
+
+
+def save_lora_only(lm_model, out_path: str | Path) -> Path:
+    """仅保存可训练 LoRA 权重（~百 MB 级），供续训或离线合并。"""
+    import safetensors.torch
+
+    p = Path(out_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    sd = {k: v.detach().cpu().contiguous() for k, v in lm_model.state_dict().items() if "lora_" in k}
+    safetensors.torch.save_file(sd, str(p))
+    return p
+
+
+def export_merged_safetensors(lm_model, out_path: str | Path) -> Path:
+    """将 LoRALinear 合并回原生 PersonaPlex nn.Linear 权重名并保存，零修改适配 personaplex_probe.py。"""
+    import safetensors.torch
+
+    LoRALinear = _get_lora_linear_cls()
+    merged: dict[str, object] = {}
+
+    lora_parents = {
+        name: mod for name, mod in lm_model.named_modules() if isinstance(mod, LoRALinear)
+    }
+    raw_sd = lm_model.state_dict()
+
+    for key, tensor in raw_sd.items():
+        if key.endswith(".lora_A") or key.endswith(".lora_B"):
+            continue
+        if ".frozen_linear." in key:
+            parent_name, attr = key.split(".frozen_linear.", 1)
+            mod = lora_parents[parent_name]
+            if attr == "weight":
+                merged[f"{parent_name}.weight"] = mod.merge_weight().detach().cpu().contiguous()
+            else:
+                merged[f"{parent_name}.{attr}"] = tensor.detach().cpu().contiguous()
+        else:
+            merged[key] = tensor.detach().cpu().contiguous()
+
+    p = Path(out_path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    safetensors.torch.save_file(merged, str(p))
+    return p

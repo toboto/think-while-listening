@@ -50,7 +50,11 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--role", choices=["eval", "train"], default="eval")
     ap.add_argument("--layout", choices=["question_last", "question_first"], default="question_last")
-    ap.add_argument("--style", choices=["answer_only", "filler_think"], default="answer_only")
+    ap.add_argument(
+        "--style",
+        choices=["answer_only", "filler_think", "filler_think_seq", "ct_zero_latency"],
+        default="answer_only",
+    )
     ap.add_argument("--tts", choices=["tone", "cosyvoice3"], default="tone")
     ap.add_argument("--tts-mode", choices=["dashscope", "local"], default="dashscope")
     ap.add_argument("--cosyvoice-model", default="cosyvoice-v3")
@@ -79,7 +83,7 @@ def main(argv=None):
             item = json.loads(line)
             sid = item.get("id", f"{a.layout}_{i:06d}")
             s = (build_eval_script(item, a.layout, sid, sentence_gap=a.sentence_gap) if a.role == "eval"
-                 else build_train_script(item, a.layout, sid, style=a.style))
+                 else build_train_script(item, a.layout, sid, style=a.style, sentence_gap=a.sentence_gap))
             scripts.append(s.to_dict())
             entries.append(write_sample(compose(s, tts), out))
     write_manifest(entries, out / "manifest.jsonl")
