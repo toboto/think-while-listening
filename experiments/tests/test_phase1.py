@@ -318,6 +318,8 @@ def test_torch_lora_merge_equivalence():
         merged.weight.copy_(lora.merge_weight())
         merged.bias.copy_(base.bias)
     assert torch.allclose(y_lora, merged(x), atol=2e-2, rtol=1e-2)
+    assert lora.weight.shape == base.weight.shape
+    assert lora.bias is base.bias
 
 
 def test_torch_masked_loss_no_nan_grad():

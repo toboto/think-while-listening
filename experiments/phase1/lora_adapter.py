@@ -120,6 +120,17 @@ def _get_lora_linear_cls():
             delta = F.linear(F.linear(x.float(), self.lora_A), self.lora_B) * (self.scaling / self.rank)
             return base_out + delta.to(dtype=base_out.dtype)
 
+        @property
+        def weight(self) -> torch.Tensor:
+            """兼容直接读取 `.weight` 的上游模块（按需返回可微融合权重）。"""
+            scale = self.scaling / self.rank
+            delta = (self.lora_B @ self.lora_A) * scale
+            return self.frozen_linear.weight + delta.to(dtype=self.frozen_linear.weight.dtype)
+
+        @property
+        def bias(self):
+            return self.frozen_linear.bias
+
         @torch.no_grad()
         def merge_weight(self) -> torch.Tensor:
             scale = self.scaling / self.rank
@@ -163,6 +174,29 @@ def inject_personaplex_lora(
     ]
     for name, linear in targets:
         _set_submodule(lm_model, name, LoRALinear(linear, rank=rank, scaling=scaling))
+
+    # 上游 ActivationGating.forward 直接读取 linear_in.weight / linear_out.weight；
+    # 替换为直接调用模块前向以复用低秩乘法、避免每层物化 [2H, D] 稠密delta张量。
+    for mod in lm_model.modules():
+        lin_in = getattr(mod, "linear_in", None)
+        lin_out = getattr(mod, "linear_out", None)
+        act = getattr(mod, "activation", None)
+        if (
+            act is not None
+            and (isinstance(lin_in, LoRALinear) or isinstance(lin_out, LoRALinear))
+            and not getattr(mod, "_twl_gating_wrapped", False)
+        ):
+            def _make_gating_fwd(g_mod):
+                def _gating_fwd(x):
+                    h = g_mod.linear_in(x)
+                    h = h.view(*h.shape[:-1], 2, -1)
+                    h = g_mod.activation(h[..., 0, :]) * h[..., 1, :]
+                    return g_mod.linear_out(h)
+
+                return _gating_fwd
+
+            mod.forward = _make_gating_fwd(mod)
+            mod._twl_gating_wrapped = True
 
     if ft_embed:
         for name, p in lm_model.named_parameters():
