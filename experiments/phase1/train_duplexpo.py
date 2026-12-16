@@ -102,6 +102,7 @@ def build_window_grpo_records(
     *,
     min_reward_std: float = 1e-6,
     clip: float = 5.0,
+    no_penalize_spoken_wrong: bool = False,
 ) -> list[dict[str, Any]]:
     """把同一轮所有 rollout 的窗口奖励按 `window_id` 分组计算 GRPO 优势并过滤无方差组。"""
     flat: list[tuple[int, dict[str, Any]]] = []
@@ -133,6 +134,12 @@ def build_window_grpo_records(
     for (r_idx, w), adv in zip(flat, advantages):
         if w["window_id"] not in active_gids:
             continue
+        adv_f = float(adv)
+        # 防静默坍塌：若回复窗已开口（category=="turn"）但因未答对获负优势，不压低其开口对数概率
+        if no_penalize_spoken_wrong and w["kind"] == "turn" and w["category"] == "turn" and adv_f < 0.0:
+            continue
+        if abs(adv_f) < 1e-8:
+            continue
         records.append(
             {
                 "rollout_idx": int(r_idx),
@@ -141,7 +148,7 @@ def build_window_grpo_records(
                 "start_frame": int(w["start_frame"]),
                 "end_frame": int(w["end_frame"]),
                 "reward": float(w["reward"]),
-                "advantage": float(adv),
+                "advantage": adv_f,
                 "category": w["category"],
             }
         )
@@ -180,7 +187,7 @@ def compute_grpo_window_loss(
 
 
 def _sequence_frame_logprobs(lm_model, codes, prefix_emb=None):
-    """前向一次计算整条对话序列每帧的 `(logp_text + logp_cb0, valid_mask)`。"""
+    """前向一次计算整条对话序列每帧的 `(logp_text + logp_cb0, valid_mask)`（按有效帧切片避免 NaN 梯度）。"""
     import torch
     import torch.nn.functional as F
 
@@ -189,19 +196,15 @@ def _sequence_frame_logprobs(lm_model, codes, prefix_emb=None):
     a_mask = out.mask[0, 0]
     valid = t_mask & a_mask
 
-    text_tgt = codes[0, 0]
-    cb0_tgt = codes[0, 1]
-
-    safe_valid = valid
-    t_safe = torch.where(safe_valid, text_tgt, torch.zeros_like(text_tgt))
-    a_safe = torch.where(safe_valid, cb0_tgt, torch.zeros_like(cb0_tgt))
-
-    t_lsm = F.log_softmax(out.text_logits[0, 0].float(), dim=-1)
-    a_lsm = F.log_softmax(out.logits[0, 0].float(), dim=-1)
-
-    lp_text = t_lsm.gather(-1, t_safe.unsqueeze(-1)).squeeze(-1)
-    lp_cb0 = a_lsm.gather(-1, a_safe.unsqueeze(-1)).squeeze(-1)
-    lp_sum = torch.where(safe_valid, lp_text + lp_cb0, torch.zeros_like(lp_text))
+    T = valid.numel()
+    lp_sum = out.text_logits.new_zeros(T, dtype=torch.float32)
+    valid_idx = valid.nonzero(as_tuple=True)[0]
+    if valid_idx.numel() > 0:
+        t_lsm = F.log_softmax(out.text_logits[0, 0, valid_idx].float(), dim=-1)
+        a_lsm = F.log_softmax(out.logits[0, 0, valid_idx].float(), dim=-1)
+        lp_text = t_lsm.gather(-1, codes[0, 0, valid_idx].unsqueeze(-1)).squeeze(-1)
+        lp_cb0 = a_lsm.gather(-1, codes[0, 1, valid_idx].unsqueeze(-1)).squeeze(-1)
+        lp_sum[valid_idx] = lp_text + lp_cb0
     return lp_sum, valid
 
 
@@ -475,7 +478,9 @@ def train(args) -> None:
                     pause_rewards.append(w["reward"])
                     pre_flags.append(w["category"] == "false_alarm")
 
-        records = build_window_grpo_records(all_win_scores)
+        records = build_window_grpo_records(
+            all_win_scores, no_penalize_spoken_wrong=args.no_penalize_spoken_wrong
+        )
         by_rollout: dict[int, list[dict[str, Any]]] = {}
         for rec in records:
             by_rollout.setdefault(rec["rollout_idx"], []).append(rec)
@@ -600,6 +605,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--miss-penalty", type=float, default=-1.0)
     ap.add_argument("--false-alarm-penalty", type=float, default=-0.5)
     ap.add_argument("--lambda-acc", type=float, default=1.5)
+    ap.add_argument(
+        "--no-penalize-spoken-wrong",
+        action="store_true",
+        help="防静默坍塌：跳过回复窗中已开口但因未答对得到的负优势，仅惩罚沉默 miss 与停顿抢答",
+    )
     ap.add_argument("--voice-prompt", default="NATF2.pt")
     ap.add_argument("--voice-prompt-dir", default=None)
     ap.add_argument("--text-prompt", default=DEFAULT_SYSTEM_PROMPT)

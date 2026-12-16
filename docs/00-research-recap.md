@@ -1,4 +1,4 @@
-# 研究历程恢复（截至 2026-12-07）
+# 研究历程恢复（截至 2026-12-16）
 
 按时间顺序恢复本研究的来龙去脉与每一步的结论，供后续会话快速接手。详细内容以各日期文件与蓝图为准。
 
@@ -62,9 +62,14 @@ arXiv API 检索 2026-09-25 ~ 11-25 共 539 篇，精读约 70 篇。三条空�
 - **表征锐化与在线门闭环**：SFT 后 L28 话权方向 $f_t$ 5 折 AUROC 从 `0.9174` 升至 **`0.9477`**；重校准 `OnlineTwoFactorGate(lock=True, consec=2)` 在严格 OOF 阈值下把 `v2` 开口覆盖率从 `60.0%` 推至 **`66.67%`**（`Acc=45.0%`, `PRR=0.075`, `lat_p50=+0.18 s`），并在 Phase 0 基座上把 `PRR` 从 `0.9667` 压低至 `0.0455`（`consec=1`）。
 - **下步切入 Phase 1B**：`filler_think_seq_v2` 仍有 `40%` 延迟样本因静态静音权重过重而保持全静默超时（`response_rate=60%`），待接入 102 帧系统提示前缀掩码 + `DuplexPO` 回合窗口强化学习补全响应覆盖。
 
+## 2026-12-16 · Phase 1B `DuplexPO` GRPO 闭环跑通与静默坍塌边界实证（`docs/10-phase1b-results-2026-12-16.md`）
+
+以 `￥7.49` 算力（AutoDL RTX 4090 24 GB，总可用余额 `￥532.34 -> ￥524.84`，双实例确认关机）完成单卡前缀对齐前向、两区段防静默 SFT 与两版 `DuplexPO` GRPO 实验：
+- **精度对齐与单卡 RL 工程跑通**：`forward_train_with_prefix` 与流式 `LMGen.step` 前 6 步文本 logits 最大绝对差仅 `0.0703~0.1250`（1 个 `bfloat16` ULP）；`train_duplexpo.py` 以子进程 CUDA Graph（`p95 <= 38.02 ms`）采样 + 主进程 CPU 零额外显存切换参考 LoRA 跑通单卡 7B GRPO（峰值显存 `19.17~19.47 GB`）。
+- **静默坍塌机制定量定位与局部止血**：直接带前缀从零微调 `p1b_prefix_sft` 受 `audio_loss=0.390` vs `text_loss=0.0297` 的 13:1 静音主导而在贪心下坍塌为 `0/60`（提高温度至 `0.8` 仍能吐出正确 CoT）；无前缀续训 `p1b_v2_wakeup_sft` 仅达 `resp=50%~53.3% / Acc=36.67%`；标准 GRPO v1（`temp=0.8`）因 `0` 次 `miss` 与 `85/192` 停顿抢答 + `93/128` 错答负优势迅速坍塌（R1→R3：`resp 1.0 -> 0.0703 -> 0.0078`）；加入 `--no-penalize-spoken-wrong`、`temp=0.5` 与 `kl_beta=0.20` 的 v2 成功消除训练崩盘（R1→R2：`resp 0.9896 -> 0.8958`, `pause_fa 0.2794 -> 0.2432`, `kl_loss=0.0039`），但因首轮仅 `1/96` 次 `miss` 不足以抵消 `38/136` 个停顿负优势，其 `r2` 贪心评测回落为 `resp=30.0% / Acc=21.67% / PRR=0.000`。
+
 ## 当前结论
 
-- **已实证成立**：4090/4090D 单帧存在 $k_{\max}=3$ 次半区循环余量；冻结与微调 PersonaPlex 残差流可在 L28/L31（及 L22）高可分读出话权与就绪度；**24 GB 单卡 LoRA SFT + 无碰撞 `filler_think_seq` 布局 + 重校准在线双因子门**可将 `Spoken-M1` 准确率从 `36.67%` 推升至 `48.33%` 并将抢话率从 `0.6833` 压降至 **`0.0000`**（同时证实纯答案强纠偏会破坏多步计算至 `0.00%`）。
-- **已有可复用**：本地 800×3 `tts_cache` 音频缓存与无泄漏训练集、`p1a_filler_think_seq_v2` LoRA 检查点、5 折重校准 `OnlineTwoFactorGate` 与对齐 `DuplexPO_official` 数值的 `duplexpo_bridge.py`。
-- **空白与待解**：消除静态 SFT 遗留的 `40%` 延迟静默漏答（`response_rate 60% -> 95%+`），并推进到时间 × 深度二维潜推理、多静态图动态循环与潜空间修正动力学验证。
-- **下一步（Phase 1B）**：在 `p1a_filler_think_seq_v2` 上对齐 102 帧 `NATF2` 前缀与 `DuplexPO`（[duplexpo_bridge.py](../experiments/phase1/duplexpo_bridge.py)）闭环训练，对停顿抢话与静默漏答施加明确窗口负惩罚，完成后测全量 `Spoken-M1`、LateIntent-Bench 与 FDB 基准。
+- **已实证成立**：4090/4090D 单帧存在 $k_{\max}=3$ 次半区循环余量；`24 GB` 单卡 LoRA SFT + 无碰撞 `filler_think_seq` + 重校准在线门已将 `Spoken-M1` 准确率从 `36.67%` 推升至 `48.33%`（`p1a_filler_think_seq_v2`）并将抢话压至 **`0.0000`**；`forward_train_with_prefix` 与子进程 CUDA Graph 单卡 GRPO 已工程跑通（1 ULP 对齐、`<= 19.47 GB`），且定位并抑制了训练期 GRPO 静默坍塌。
+- **当前最优与未破边界**：`p1a_filler_think_seq_v2`（`Acc=48.33%`, 条件 `80.6%`, `PRR=0.0000`, `resp=60.0%`）仍为 Phase 1 最优检查点；核心待解为 `PersonaPlex` 双流中绝对多数帧 `text_pad=3` 与静音声学帧导致的静默吸引子。
+- **下一步**：在 SFT 段加入 `user_end` 后静音声学降权、在 `train_duplexpo.py` 中引入混合温度（`temp=0.0/0.2` 保留真 `miss` 锚点 + `temp=0.7` 探索）与起声窄窗损失，并结合 `OnlineTwoFactorGate` 完成 `Spoken-GSM8K` / `LateIntent-Bench` / `FDB` 跨基准评测后进入 Phase 2。

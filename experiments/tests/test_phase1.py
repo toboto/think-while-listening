@@ -414,6 +414,15 @@ def test_duplexpo_window_scoring_and_grpo_records():
     assert records[0]["advantage"] == pytest.approx(1.0, abs=1e-5)
     assert records[1]["advantage"] == pytest.approx(-1.0, abs=1e-5)
 
+    # 防静默坍塌过滤：已开口但答错（category=="turn", adv<0）应被剔除，而 miss 与 pause false_alarm 仍保留负优势
+    _, wins_wrong = score_episode_windows(twl_meta, tok_a, rms_a, "The answer is 99.", "42")
+    _, wins_fa = score_episode_windows(twl_meta, [100] * T, [0.05] * T, "99", "42")
+    filtered = build_window_grpo_records([wins_a, wins_wrong, wins_b, wins_fa], no_penalize_spoken_wrong=True)
+    cats = [(r["rollout_idx"], r["kind"], r["category"], r["advantage"]) for r in filtered]
+    assert not any(c[2] == "turn" and c[3] < 0 for c in cats)
+    assert any(c[2] == "miss" and c[3] < 0 for c in cats)
+    assert any(c[2] == "false_alarm" and c[3] < 0 for c in cats)
+
 
 def test_two_region_sft_weights_np_and_torch_prefix():
     tt = np.full((1, 1, 10), 3, dtype=np.int64)
