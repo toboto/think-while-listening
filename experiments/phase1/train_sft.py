@@ -194,6 +194,7 @@ def collect_system_prompt_prefix_emb(
     lm_gen.text_prompt_tokens = spm.encode(wrap_with_system_tags(text_prompt)) if text_prompt else None
 
     with torch.no_grad(), lm_gen.streaming(1):
+        lm_gen._prefill_all_forced = torch.ones((), dtype=torch.bool, device=device)
         embs = lm_gen._collect_system_prompt_embeddings(mimi=None)
     assert getattr(lm_model.transformer, "_streaming_state", None) is None, "LMGen.streaming 未正确退出流式状态"
     prefix_emb = torch.cat(embs, dim=1).detach().clone()

@@ -450,15 +450,19 @@ def test_two_region_sft_weights_np_and_torch_prefix():
         dim=32,
         num_heads=4,
         num_layers=2,
+        gating="silu",
         depformer_dim=16,
         depformer_num_heads=2,
         depformer_num_layers=1,
         depformer_multi_linear=True,
         depformer_weights_per_step=True,
+        depformer_gating="silu",
+        depformer_pos_emb="none",
         existing_text_padding_id=3,
         context=64,
         dtype=torch.bfloat16,
     )
+    lm = lm.to(dtype=torch.bfloat16)
     inject_personaplex_lora(lm, rank=4, scaling=4.0, gradient_checkpointing=False)
     lm.train()
     codes = torch.randint(0, 30, (2, 17, 10), dtype=torch.long)
