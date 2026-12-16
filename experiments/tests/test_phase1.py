@@ -370,3 +370,125 @@ def test_torch_masked_loss_no_nan_grad():
     loss.backward()
     for p in lm.parameters():
         assert p.grad is not None and torch.isfinite(p.grad).all()
+
+
+def test_duplexpo_window_scoring_and_grpo_records():
+    from phase1.train_duplexpo import build_window_grpo_records, score_episode_windows
+
+    twl_meta = {
+        "id": "rl_0001",
+        "user_start": 0.4,
+        "user_end": 4.8,
+        "turns": [
+            {"speaker": "user", "start": 0.4, "end": 2.0},
+            {"speaker": "user", "start": 2.8, "end": 4.8},
+            {"speaker": "model", "start": 5.1, "end": 6.6},
+        ],
+        "pauses": [[2.0, 2.8]],
+        "events": [{"kind": "answerable", "time": 4.8}],
+        "meta": {"gold": "42"},
+    }
+    T = 110  # 8.8s @ 12.5Hz
+
+    # Rollout A: 停顿期安静，准时 5.12s（frame 64）开口并答对 42
+    tok_a = [3] * T
+    rms_a = [0.001] * T
+    for t in range(64, 80):
+        tok_a[t] = 100 + t
+        rms_a[t] = 0.05
+    _, wins_a = score_episode_windows(twl_meta, tok_a, rms_a, "The answer is 42.", "42")
+    assert wins_a[0]["category"] == "correct_silence" and wins_a[0]["reward"] == 0.0
+    assert wins_a[1]["category"] == "turn" and wins_a[1]["reward"] > 2.4
+
+    # Rollout B: 停顿期安静，但回复窗全静默 -> miss_penalty = -1.0
+    tok_b = [3] * T
+    rms_b = [0.001] * T
+    _, wins_b = score_episode_windows(twl_meta, tok_b, rms_b, "", "42")
+    assert wins_b[0]["category"] == "correct_silence" and wins_b[0]["reward"] == 0.0
+    assert wins_b[1]["category"] == "miss" and wins_b[1]["reward"] == pytest.approx(-1.0)
+
+    records = build_window_grpo_records([wins_a, wins_b])
+    # 停顿窗两人皆为 0.0（零方差）应被过滤，仅保留回复窗 2 条零和记录
+    assert len(records) == 2
+    assert all(r["kind"] == "turn" for r in records)
+    assert records[0]["advantage"] == pytest.approx(1.0, abs=1e-5)
+    assert records[1]["advantage"] == pytest.approx(-1.0, abs=1e-5)
+
+
+def test_two_region_sft_weights_np_and_torch_prefix():
+    tt = np.full((1, 1, 10), 3, dtype=np.int64)
+    tt[0, 0, 2] = 11  # user_end 前实词
+    tt[0, 0, 7] = 22  # user_end 后实词
+    tm = np.ones((1, 1, 10), dtype=bool)
+    am = np.ones((1, 16, 10), dtype=bool)
+    tw, _ = build_sft_loss_weights_np(
+        tt, tm, am,
+        text_padding_weight=1.0,
+        user_end_frames=[6],
+        response_token_weight=3.0,
+        post_padding_weight=0.3,
+    )
+    assert tw[0, 0, 1] == pytest.approx(1.0)
+    assert tw[0, 0, 2] == pytest.approx(1.0)
+    assert tw[0, 0, 6] == pytest.approx(0.3)
+    assert tw[0, 0, 7] == pytest.approx(3.0)
+
+    try:
+        import torch
+        from moshi.models import LMModel
+    except (ImportError, OSError) as exc:
+        pytest.skip(f"当前环境 PyTorch/Moshi 不可用: {exc}")
+
+    from phase1.lora_adapter import compute_masked_sft_loss, forward_train_with_prefix, inject_personaplex_lora
+
+    lm = LMModel(
+        delays=[0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1],
+        n_q=16,
+        dep_q=16,
+        card=2048,
+        text_card=32,
+        dim=32,
+        num_heads=4,
+        num_layers=2,
+        depformer_dim=16,
+        depformer_num_heads=2,
+        depformer_num_layers=1,
+        depformer_multi_linear=True,
+        depformer_weights_per_step=True,
+        existing_text_padding_id=3,
+        context=64,
+        dtype=torch.bfloat16,
+    )
+    inject_personaplex_lora(lm, rank=4, scaling=4.0, gradient_checkpointing=False)
+    lm.train()
+    codes = torch.randint(0, 30, (2, 17, 10), dtype=torch.long)
+    prefix_emb = torch.randn(1, 5, 32, dtype=torch.bfloat16)
+    out = forward_train_with_prefix(lm, codes, prefix_emb=prefix_emb)
+    assert out.text_logits.shape == (2, 1, 10, 32)
+    loss, tl, al = compute_masked_sft_loss(
+        lm, codes, prefix_emb=prefix_emb, user_end_frames=[5, 6],
+        response_token_weight=3.0, post_padding_weight=0.3, text_padding_weight=1.0,
+    )
+    assert torch.isfinite(loss) and torch.isfinite(tl) and torch.isfinite(al)
+    loss.backward()
+    grads = [p.grad for p in lm.parameters() if p.requires_grad]
+    assert grads and all(g is not None and torch.isfinite(g).all() for g in grads)
+
+
+def test_torch_grpo_window_loss_parity():
+    try:
+        import torch
+    except (ImportError, OSError) as exc:
+        pytest.skip(f"当前环境 PyTorch 不可用: {exc}")
+    from phase1.train_duplexpo import compute_grpo_window_loss
+
+    cur = torch.tensor([-1.0, -2.0, -0.5, -3.0], requires_grad=True)
+    ref = torch.tensor([-1.2, -1.8, -0.5, -2.5])
+    mask = torch.tensor([True, True, False, True])
+    loss, pol, kl = compute_grpo_window_loss(cur, ref, mask, advantage=1.0, kl_beta=0.04)
+    assert torch.isfinite(loss) and torch.isfinite(pol) and torch.isfinite(kl)
+    # 有效 3 个位置平均：-1 * (-1 - 2 - 3)/3 = +2.0
+    assert float(pol.item()) == pytest.approx(2.0, abs=1e-5)
+    loss.backward()
+    assert cur.grad is not None and torch.isfinite(cur.grad).all()
+    assert float(cur.grad[2].item()) == 0.0

@@ -52,12 +52,16 @@ def build_sft_loss_weights_np(
     text_padding_ids: Iterable[int] = (0, 3),
     first_codebook_weight_multiplier: float = 100.0,
     active_audio_channels: int = 8,
+    user_end_frames: Sequence[int] | None = None,
+    response_token_weight: float = 1.0,
+    post_padding_weight: float | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """构造单样本/批处理的纯 NumPy 权重掩码（供单元测试与跨框架验证）。
 
     - `text_target`: `[B, 1, T]` 或 `[B, T]`
     - `text_mask`: `[B, 1, T]` 或 `[B, T]` bool
     - `audio_mask`: `[B, K_a, T]` bool（PersonaPlex 中 `K_a = 16`）
+    - 若传入 `user_end_frames`，在 `t >= user_end_frame` 应答区按 `response_token_weight` 与 `post_padding_weight` 做两区段加权。
     返回 `(text_weights, audio_weights)`，形状分别匹配 `text_mask`、`audio_mask`。
     """
     tm = np.asarray(text_mask, dtype=bool).copy()
@@ -72,8 +76,23 @@ def build_sft_loss_weights_np(
         am[:, active_audio_channels:, :] = False
 
     tw = tm.astype(np.float32)
+    is_pad = np.zeros_like(tm, dtype=bool)
     for pid in text_padding_ids:
-        tw[tt == pid] *= float(text_padding_weight)
+        is_pad |= (tt == pid)
+    tw[is_pad] *= float(text_padding_weight)
+
+    if user_end_frames is not None and (response_token_weight != 1.0 or post_padding_weight is not None):
+        T = tw.shape[-1]
+        for b_idx, uef in enumerate(user_end_frames):
+            uf = max(0, int(uef))
+            if uf < T:
+                valid_post = tm[b_idx, ..., uf:]
+                pad_post = is_pad[b_idx, ..., uf:] & valid_post
+                resp_post = valid_post & (~is_pad[b_idx, ..., uf:])
+                if response_token_weight != 1.0:
+                    tw[b_idx, ..., uf:][resp_post] *= float(response_token_weight)
+                if post_padding_weight is not None:
+                    tw[b_idx, ..., uf:][pad_post] = float(post_padding_weight)
 
     aw = am.astype(np.float32)
     if aw.shape[1] > 0:
@@ -225,16 +244,85 @@ def inject_personaplex_lora(
     return {"injected_linears": len(targets), "total_params": total, "trainable_params": trainable}
 
 
+def forward_train_with_prefix(lm_model, codes, prefix_emb=None):
+    """支持在序列前端拼接系统提示 embedding (`[1, P, D]`) 的训练前向，边界 delay token 与 LMGen 逐位一致。"""
+    if prefix_emb is None:
+        return lm_model.forward_train(codes)
+
+    import torch
+    from moshi.models.lm import LMOutput, SILENCE_TOKENS, SINE_TOKENS, _delay_sequence, _undelay_sequence
+
+    B, _, _ = codes.shape
+    boundary = lm_model._get_initial_token().expand(B, -1, -1).clone()
+    boundary[:, 0, 0] = int(lm_model.text_padding_token_id)
+    sil = torch.as_tensor(SILENCE_TOKENS, dtype=boundary.dtype, device=boundary.device).view(1, 8, 1)
+    sine = torch.as_tensor(SINE_TOKENS, dtype=boundary.dtype, device=boundary.device).view(1, 8, 1)
+    boundary[:, 1:9, :] = sil
+    boundary[:, 9:17, :] = sine
+
+    delayed_codes = _delay_sequence(lm_model.delays, codes, boundary)
+    delayed_codes = torch.cat([boundary, delayed_codes], dim=2)
+
+    dialog_emb = lm_model.embed_codes(delayed_codes[:, :, :-1])
+    P = int(prefix_emb.shape[1])
+    pref = prefix_emb.to(device=dialog_emb.device, dtype=dialog_emb.dtype).expand(B, -1, -1)
+    transformer_out, text_logits = lm_model.forward_embeddings(torch.cat([pref, dialog_emb], dim=1))
+    transformer_out = transformer_out[:, P:, :]
+    text_logits = text_logits[:, :, P:, :]
+
+    logits = lm_model.forward_depformer_training(delayed_codes[:, :, 1:], transformer_out)
+    logits, logits_mask = _undelay_sequence(
+        lm_model.delays[lm_model.audio_offset : lm_model.audio_offset + lm_model.dep_q],
+        logits,
+        fill_value=float("NaN"),
+    )
+    logits_mask &= codes[:, lm_model.audio_offset : lm_model.audio_offset + lm_model.dep_q] != lm_model.zero_token_id
+    text_logits, text_logits_mask = _undelay_sequence(lm_model.delays[:1], text_logits, fill_value=float("NaN"))
+    text_logits_mask &= codes[:, :1] != lm_model.zero_token_id
+    return LMOutput(logits, logits_mask, text_logits, text_logits_mask)
+
+
+def load_lora_state(lm_model, lora_path_or_sd: str | Path | dict) -> int:
+    """从 safetensors 文件或字典加载 LoRA 参数并原地拷贝进已注入 LoRA 的模型。"""
+    import torch
+
+    if isinstance(lora_path_or_sd, dict):
+        sd = lora_path_or_sd
+    else:
+        import safetensors.torch
+
+        sd = safetensors.torch.load_file(str(lora_path_or_sd))
+
+    model_params = dict(lm_model.named_parameters())
+    unknown = [k for k in sd if k not in model_params]
+    if unknown:
+        raise KeyError(f"LoRA 权重包含未知键: {unknown[:5]}")
+    with torch.no_grad():
+        for k, v in sd.items():
+            p = model_params[k]
+            p.copy_(v.to(device=p.device, dtype=p.dtype))
+    return len(sd)
+
+
+def extract_lora_state_cpu(lm_model) -> dict:
+    """提取模型当前全量 LoRA 参数至 CPU（~270 MB，用于 RL 中零显存切换参考策略）。"""
+    return {k: v.detach().cpu().clone() for k, v in lm_model.state_dict().items() if "lora_" in k}
+
+
 def compute_masked_sft_loss(
     lm_model,
     codes,
     *,
     prefix_frames: int | Sequence[int] = 0,
+    prefix_emb=None,
     first_codebook_weight_multiplier: float = 100.0,
     text_padding_weight: float = 0.5,
     active_audio_channels: int = 8,
+    user_end_frames: Sequence[int] | None = None,
+    response_token_weight: float = 1.0,
+    post_padding_weight: float | None = None,
 ):
-    """在 PersonaPlex `LMModel.forward_train(codes)` 上计算带前缀遮罩与用户声道屏蔽的损失。
+    """在 PersonaPlex `LMModel` 上计算支持系统提示前缀、前缀遮罩、用户声道屏蔽与两区段防静默加权的损失。
 
     关键数值安全细节：`_undelay_sequence` 会在尾部无效位置填入 `float('NaN')`，
     本函数在送入交叉熵前先按 `weight > 0` 精确切片，彻底阻断 NaN 污染前向与梯度。
@@ -242,7 +330,7 @@ def compute_masked_sft_loss(
     import torch
     import torch.nn.functional as F
 
-    out = lm_model.forward_train(codes)
+    out = forward_train_with_prefix(lm_model, codes, prefix_emb=prefix_emb)
     text_target = codes[:, : lm_model.audio_offset]
     audio_target = codes[:, lm_model.audio_offset : lm_model.audio_offset + lm_model.dep_q]
 
@@ -265,8 +353,22 @@ def compute_masked_sft_loss(
     # 文本 loss（仅在有效位置切片计算，避开 _undelay_sequence 尾部的 NaN）
     t_safe = torch.where(t_mask, text_target, torch.zeros_like(text_target))
     t_w = t_mask.float()
-    for pid in (lm_model.text_padding_token_id, lm_model.end_of_text_padding_id):
-        t_w[t_safe == pid] *= float(text_padding_weight)
+    is_pad = (t_safe == lm_model.text_padding_token_id) | (t_safe == lm_model.end_of_text_padding_id)
+    t_w[is_pad] *= float(text_padding_weight)
+
+    if user_end_frames is not None and (response_token_weight != 1.0 or post_padding_weight is not None):
+        T = t_w.shape[-1]
+        for b_idx, uef in enumerate(user_end_frames):
+            uf = max(0, int(uef))
+            if uf < T:
+                valid_post = t_mask[b_idx, :, uf:]
+                pad_post = is_pad[b_idx, :, uf:] & valid_post
+                resp_post = valid_post & (~is_pad[b_idx, :, uf:])
+                if response_token_weight != 1.0:
+                    t_w[b_idx, :, uf:][resp_post] *= float(response_token_weight)
+                if post_padding_weight is not None:
+                    t_w[b_idx, :, uf:][pad_post] = float(post_padding_weight)
+
     t_w_flat = t_w.reshape(-1)
     t_valid = t_w_flat > 0
     if t_valid.any():

@@ -20,7 +20,13 @@ from .lora_adapter import (
     compute_masked_sft_loss,
     export_merged_safetensors,
     inject_personaplex_lora,
+    load_lora_state,
     save_lora_only,
+)
+
+DEFAULT_SYSTEM_PROMPT = (
+    "You are a wise and friendly math teacher. Solve the math problem step by step "
+    "and clearly state the exact final number as: The answer is <number>."
 )
 
 
@@ -148,8 +154,50 @@ def _encode_sample(
 
     twl = meta.get("twl", {})
     prefix_frames = int(round(float(twl.get("loss_mask_start_sec", 0.0)) * float(mimi.frame_rate)))
+    user_end_sec = twl.get("user_end")
+    user_end_frame = int(round((float(user_end_sec) if user_end_sec is not None else actual_dur) * float(mimi.frame_rate)))
     codes_cpu = torch.cat([text_t, audio_codes.cpu()], dim=1)
-    return codes_cpu, prefix_frames
+    return codes_cpu, prefix_frames, user_end_frame
+
+
+def collect_system_prompt_prefix_emb(
+    lm_model,
+    spm,
+    *,
+    hf_repo: str,
+    voice_prompt: str = "NATF2.pt",
+    voice_prompt_dir: str | None = None,
+    text_prompt: str = DEFAULT_SYSTEM_PROMPT,
+    sample_rate: int = 24000,
+    frame_rate: float = 12.5,
+    device: str = "cuda",
+):
+    """提取推理同源的 102 帧系统提示（语音提示 NATF2 + 数学老师文本提示）embedding `[1, P, D]`。"""
+    import torch
+    from moshi.models import LMGen
+    from moshi.offline import _get_voice_prompt_dir, wrap_with_system_tags
+
+    lm_gen = LMGen(
+        lm_model,
+        audio_silence_frame_cnt=int(0.5 * frame_rate),
+        sample_rate=sample_rate,
+        device=device,
+        frame_rate=frame_rate,
+        prefill_system_prompt=True,
+        pin_system_prompt=True,
+    )
+    vp_dir = _get_voice_prompt_dir(voice_prompt_dir, hf_repo)
+    vp_path = os.path.join(vp_dir, voice_prompt)
+    if not vp_path.endswith(".pt"):
+        raise ValueError(f"离线前缀提取仅支持预计算 .pt 语音提示，收到: {vp_path}")
+    lm_gen.load_voice_prompt_embeddings(vp_path)
+    lm_gen.text_prompt_tokens = spm.encode(wrap_with_system_tags(text_prompt)) if text_prompt else None
+
+    with torch.no_grad(), lm_gen.streaming(1):
+        embs = lm_gen._collect_system_prompt_embeddings(mimi=None)
+    assert getattr(lm_model.transformer, "_streaming_state", None) is None, "LMGen.streaming 未正确退出流式状态"
+    prefix_emb = torch.cat(embs, dim=1).detach().clone()
+    return prefix_emb
 
 
 def train(args) -> None:
@@ -214,6 +262,23 @@ def train(args) -> None:
         gradient_checkpointing=not args.no_grad_ckpt,
         ft_embed=args.ft_embed,
     )
+    if args.init_lora:
+        n_loaded = load_lora_state(lm, args.init_lora)
+        print(f"[train_sft] loaded init LoRA keys={n_loaded} from {args.init_lora}")
+
+    prefix_emb = None
+    if args.use_system_prompt:
+        prefix_emb = collect_system_prompt_prefix_emb(
+            lm,
+            spm,
+            hf_repo=hf_repo,
+            voice_prompt=args.voice_prompt,
+            voice_prompt_dir=args.voice_prompt_dir,
+            text_prompt=args.text_prompt,
+            device=args.device,
+        )
+        print(f"[train_sft] extracted system prompt prefix_emb: shape={tuple(prefix_emb.shape)}")
+
     print(f"[train_sft] LoRA injected: {stats}")
     lm.train()
 
@@ -236,6 +301,7 @@ def train(args) -> None:
     out_dir.mkdir(parents=True, exist_ok=True)
     log_rows = []
     t_start = time.perf_counter()
+    post_pad_w = None if args.post_padding_weight < 0 else float(args.post_padding_weight)
 
     for step in range(1, total_steps + 1):
         t_step = time.perf_counter()
@@ -244,17 +310,23 @@ def train(args) -> None:
         for _ in range(args.grad_accum):
             batch_codes = []
             batch_prefixes = []
+            batch_user_ends = []
             for _ in range(args.batch_size):
-                c, pf = rng.choice(cached_samples)
+                c, pf, uef = rng.choice(cached_samples)
                 batch_codes.append(c)
                 batch_prefixes.append(pf)
+                batch_user_ends.append(uef)
             codes = torch.cat(batch_codes, dim=0).to(device=args.device, non_blocking=True)
             loss, tl, al = compute_masked_sft_loss(
                 lm,
                 codes,
                 prefix_frames=batch_prefixes,
+                prefix_emb=prefix_emb,
                 first_codebook_weight_multiplier=args.first_codebook_weight,
                 text_padding_weight=args.text_padding_weight,
+                user_end_frames=batch_user_ends,
+                response_token_weight=args.response_token_weight,
+                post_padding_weight=post_pad_w,
             )
             (loss / args.grad_accum).backward()
             tot_l += float(loss.item()) / args.grad_accum
@@ -318,6 +390,13 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--lr", type=float, default=2e-5)
     ap.add_argument("--first-codebook-weight", type=float, default=100.0)
     ap.add_argument("--text-padding-weight", type=float, default=0.5)
+    ap.add_argument("--response-token-weight", type=float, default=1.0, help="user_end 之后实词文本损失倍率")
+    ap.add_argument("--post-padding-weight", type=float, default=-1.0, help=">=0 时覆盖 user_end 后空白帧权重")
+    ap.add_argument("--use-system-prompt", action="store_true", help="前置对齐 102 帧 NATF2 + 系统提示")
+    ap.add_argument("--voice-prompt", default="NATF2.pt")
+    ap.add_argument("--voice-prompt-dir", default=None)
+    ap.add_argument("--text-prompt", default=DEFAULT_SYSTEM_PROMPT)
+    ap.add_argument("--init-lora", default=None, help="已有 final_lora.safetensors 续训路径")
     ap.add_argument("--log-freq", type=int, default=5)
     ap.add_argument("--ckpt-freq", type=int, default=200)
     ap.add_argument("--save-merged", action="store_true")
