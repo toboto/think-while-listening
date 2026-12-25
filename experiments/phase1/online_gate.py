@@ -186,3 +186,117 @@ def evaluate_online_gate(
         "PRR": premature / responded if responded else 0.0,
         "TOR": takeovers / total_pauses if total_pauses else 0.0,
     }
+
+
+class CausalWakeupController:
+    """严格因果的流式防静默唤醒控制器（零 oracle 元数据依赖，兼容静态 CUDA Graph 推理）。
+
+    工作原理：
+    1. 仅使用当前帧因果用户声道能量 `user_frame_rms`、历史是否已开口 `prev_model_spoke`
+       以及可选的残差流双因子探针读数 `(c_t, f_t)`；
+    2. 在检测到用户曾经开口（`has_heard_user=True`）且模型尚未开口（`has_model_spoken=False`）前，
+       绝不在导引静音或用户活跃发声帧施加任何干预；
+    3. 一旦满足「双因子在线门连续确认就绪」（快路径，典型 `+0.24~0.32 s`）或「用户连续静音超过句间停顿上限
+       `fallback_silence_frames`」（兜底路径，默认 `16` 帧 = `1.28 s > 0.80 s` 句内停顿），对空白占位词元
+       `{0, 3}` 施加正惩罚 `pad_penalty`（从 `text_logits` 减去），并在模型吐出首个实词后立即永久退出干预，
+       确保后续思维链（CoT）计算与句末自然收尾完全不受影响。
+    """
+
+    def __init__(
+        self,
+        *,
+        gate: OnlineTwoFactorGate | None = None,
+        user_speech_rms_thr: float = 0.008,
+        min_user_silent_frames: int = 3,
+        fallback_silence_frames: int = 16,
+        probe_pad_penalty: float = 6.0,
+        fallback_base_penalty: float = 4.0,
+        fallback_ramp_per_frame: float = 0.75,
+        max_pad_penalty: float = 12.0,
+    ):
+        self.gate = gate
+        self.user_speech_rms_thr = float(user_speech_rms_thr)
+        self.min_user_silent_frames = max(1, int(min_user_silent_frames))
+        self.fallback_silence_frames = int(fallback_silence_frames)
+        self.probe_pad_penalty = float(probe_pad_penalty)
+        self.fallback_base_penalty = float(fallback_base_penalty)
+        self.fallback_ramp_per_frame = float(fallback_ramp_per_frame)
+        self.max_pad_penalty = float(max_pad_penalty)
+        self.reset()
+
+    def reset(self) -> None:
+        self.has_heard_user = False
+        self.has_model_spoken = False
+        self.user_silent_streak = 0
+        self.wakeup_trigger_count = 0
+        self.first_trigger_mode: str | None = None
+        if self.gate is not None:
+            self.gate.reset()
+
+    def step(
+        self,
+        *,
+        user_frame_rms: float,
+        prev_model_spoke: bool = False,
+        c_t: float | None = None,
+        f_t: float | None = None,
+    ) -> float:
+        """推进一帧（80 ms），返回当前步应从空白词元 `{0, 3}` logits 上扣减的非负惩罚值。"""
+        if prev_model_spoke:
+            self.has_model_spoken = True
+        if self.has_model_spoken:
+            return 0.0
+
+        is_user_active = float(user_frame_rms) >= self.user_speech_rms_thr
+        if is_user_active:
+            self.has_heard_user = True
+            self.user_silent_streak = 0
+            if self.gate is not None:
+                self.gate.reset()
+            return 0.0
+
+        if not self.has_heard_user:
+            return 0.0
+
+        self.user_silent_streak += 1
+        penalty = 0.0
+        mode = None
+
+        # 快路径：双因子在线门（在句内停顿期靠 c_t + f_t 抑制误触发，在可答结束后快速唤醒）
+        if self.gate is not None and c_t is not None and f_t is not None:
+            allow_check = self.user_silent_streak >= self.min_user_silent_frames
+            if self.gate.step(float(c_t), float(f_t), user_silent_or_ended=allow_check):
+                penalty = max(penalty, self.probe_pad_penalty)
+                mode = "probe"
+
+        # 兜底路径：超过句间停顿安全上限（例如 16 帧 = 1.28s > 0.80s 句内停顿）后渐进唤醒
+        if self.fallback_silence_frames > 0 and self.user_silent_streak >= self.fallback_silence_frames:
+            extra = self.user_silent_streak - self.fallback_silence_frames
+            fb_pen = min(
+                self.max_pad_penalty,
+                self.fallback_base_penalty + self.fallback_ramp_per_frame * float(extra),
+            )
+            if fb_pen > penalty:
+                penalty = fb_pen
+                if mode is None:
+                    mode = "fallback"
+
+        if penalty > 0.0:
+            self.wakeup_trigger_count += 1
+            if self.first_trigger_mode is None:
+                self.first_trigger_mode = mode
+        return min(self.max_pad_penalty, float(penalty))
+
+
+def apply_pad_penalty_np(
+    logits: np.ndarray,
+    penalty: float,
+    pad_token_ids: Sequence[int] = (0, 3),
+) -> np.ndarray:
+    """在 NumPy logits 副本上对空白占位词元施加扣减惩罚（纯函数，供离线验证与测试）。"""
+    out = np.asarray(logits, dtype=np.float32).copy()
+    if penalty <= 0.0:
+        return out
+    for pid in pad_token_ids:
+        out[..., int(pid)] -= float(penalty)
+    return out

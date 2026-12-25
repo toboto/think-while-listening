@@ -1,4 +1,4 @@
-# 研究历程恢复（截至 2026-12-16）
+# 研究历程恢复（截至 2026-12-18）
 
 按时间顺序恢复本研究的来龙去脉与每一步的结论，供后续会话快速接手。详细内容以各日期文件与蓝图为准。
 
@@ -68,8 +68,14 @@ arXiv API 检索 2026-09-25 ~ 11-25 共 539 篇，精读约 70 篇。三条空�
 - **精度对齐与单卡 RL 工程跑通**：`forward_train_with_prefix` 与流式 `LMGen.step` 前 6 步文本 logits 最大绝对差仅 `0.0703~0.1250`（1 个 `bfloat16` ULP）；`train_duplexpo.py` 以子进程 CUDA Graph（`p95 <= 38.02 ms`）采样 + 主进程 CPU 零额外显存切换参考 LoRA 跑通单卡 7B GRPO（峰值显存 `19.17~19.47 GB`）。
 - **静默坍塌机制定量定位与局部止血**：直接带前缀从零微调 `p1b_prefix_sft` 受 `audio_loss=0.390` vs `text_loss=0.0297` 的 13:1 静音主导而在贪心下坍塌为 `0/60`（提高温度至 `0.8` 仍能吐出正确 CoT）；无前缀续训 `p1b_v2_wakeup_sft` 仅达 `resp=50%~53.3% / Acc=36.67%`；标准 GRPO v1（`temp=0.8`）因 `0` 次 `miss` 与 `85/192` 停顿抢答 + `93/128` 错答负优势迅速坍塌（R1→R3：`resp 1.0 -> 0.0703 -> 0.0078`）；加入 `--no-penalize-spoken-wrong`、`temp=0.5` 与 `kl_beta=0.20` 的 v2 成功消除训练崩盘（R1→R2：`resp 0.9896 -> 0.8958`, `pause_fa 0.2794 -> 0.2432`, `kl_loss=0.0039`），但因首轮仅 `1/96` 次 `miss` 不足以抵消 `38/136` 个停顿负优势，其 `r2` 贪心评测回落为 `resp=30.0% / Acc=21.67% / PRR=0.000`。
 
+## 2026-12-18 · Phase 1C 延迟静默唤醒突破、混合温度 `DuplexPO v3` 与 `Spoken-GSM8K` 泛化收官（`docs/11-phase1c-results-2026-12-18.md`）
+
+在严格单次预算上限 `<= ￥4.20` 与平台定时关机（`01:10:00 CST`）兜底下，仅花 **`￥3.85`**（AutoDL RTX 4090 24 GB，可用余额 `￥524.84 -> ￥520.99`，双实例核验 `已关机` 且停止计费）完成 Phase 1 收官实验：
+- **Tier 1B 零训练 LoRA `0.75x` 融合增益校准（`scale=24.0`，★ 最高准确率与覆盖率）**：将 `p1a_filler_think_seq_v2` 融合缩放从 `32.0` 调至 `24.0`（$\alpha=s/r=0.75$），在 `Spoken-M1` 60 题（`k=1` 贪心）上将 **`response_rate` 从 `60.00%` 推升至 `93.33%`（56/60）**、**总准确率从 `48.33%` 推升至 `66.67%`（40/60，较 Phase 0 `+30.00 pt`，开口内条件准确率 `71.4%`）**、中位延迟缩短至 **`+0.16 s`**，`PRR = 0.1250`（较 Phase 0 `0.6833` 降 `81.7%`）；其中 **`delayed_easy` 达 `90.0%`（18/20）**、**`delayed_hard` 达 `70.0%`（14/20，Phase 0 的 14 倍）**，证明 `p1a_v2` 的低秩子空间已完整内化延迟算术推理，40% 沉默仅源于满增益下的起声阈值过阻尼。
+- **Tier 3 混合温度贪心锚点 + 起声窄窗 `DuplexPO v3`（★ 最优零抢话 RL）**：采用 `--group-temps "0.0,0.35,0.6,0.85"` + `--turn-max-frames 32` + `--pause-loss-weight 0.25` 跑 1 轮 `16×4`（`563.99 s`，峰值 `18.91 GB`），自然产生 `9/64` 条真贪心 `miss` 对比锚点，`pause_fa_rate = 0.0`、`kl_loss = 0.0006`；在 `scale=32.0` 贪心评测下**严格维持 `PRR = 0.0000`**，同时**将贪心 `response_rate` 从 `60.00%` 提升至 `75.00%`（`+15.00 pt`）**、`delayed_hard` 准确率从 `35.0%` 提升至 **`50.0%`**（开口率 `80.0%`）、中位延迟 `+0.34 s`，攻克了 Phase 1B 的 RL 贪心退化问题。
+- **Tier 1A / Tier 2 定量边界与 `Spoken-GSM8K` OOD 话轮迁移**：Tier 1A 严格因果双因子控制器（`step p95=39.03 ms`）保持 `PRR=0.0000` 并使 `delayed_hard` 升至 `40.0%`，同时测出深静默帧 `pad=3` 对数几率裕度 `> 12.0`；Tier 2 `user_end` 后静音声道降权 SFT（`51.67% / 36.67% / PRR=0.0000`）证实离线交叉熵无法替代在线起声探索。将 `tier1_scale24` 零样本评测于多句应用题 `Spoken-GSM8K`（`question_last` 40 题），**`PRR` 从 Phase 0 的 `0.8000` 降至 `0.0000`、`TOR = 0.0000`、`Latency_p50 = +0.26 s`**（`Acc = 0.00%` vs 基座 `2.50%`），确证话轮控制已实现跨分布泛化，而多步应用题推理需由 Phase 2 帧内潜循环（$k \in \{1,2,3\}$）解决。
+
 ## 当前结论
 
-- **已实证成立**：4090/4090D 单帧存在 $k_{\max}=3$ 次半区循环余量；`24 GB` 单卡 LoRA SFT + 无碰撞 `filler_think_seq` + 重校准在线门已将 `Spoken-M1` 准确率从 `36.67%` 推升至 `48.33%`（`p1a_filler_think_seq_v2`）并将抢话压至 **`0.0000`**；`forward_train_with_prefix` 与子进程 CUDA Graph 单卡 GRPO 已工程跑通（1 ULP 对齐、`<= 19.47 GB`），且定位并抑制了训练期 GRPO 静默坍塌。
-- **当前最优与未破边界**：`p1a_filler_think_seq_v2`（`Acc=48.33%`, 条件 `80.6%`, `PRR=0.0000`, `resp=60.0%`）仍为 Phase 1 最优检查点；核心待解为 `PersonaPlex` 双流中绝对多数帧 `text_pad=3` 与静音声学帧导致的静默吸引子。
-- **下一步**：在 SFT 段加入 `user_end` 后静音声学降权、在 `train_duplexpo.py` 中引入混合温度（`temp=0.0/0.2` 保留真 `miss` 锚点 + `temp=0.7` 探索）与起声窄窗损失，并结合 `OnlineTwoFactorGate` 完成 `Spoken-GSM8K` / `LateIntent-Bench` / `FDB` 跨基准评测后进入 Phase 2。
+- **Phase 0 + Phase 1 已全部实证收官**：单卡 RTX 4090（累计 Phase 1 总算力仅 `￥20.45`）已在 `PersonaPlex-7B` 上构建出两条互补帕累托工作点——**高覆盖高智商点 `tier1_scale24`（`Acc=66.67%`, `resp=93.33%`, `del_easy=90.0%`, `del_hard=70.0%`, `Latency_p50=+0.16 s`, `PRR=0.1250`）** 与 **严格零抢话 RL 点 `tier3_duplexpo_v3`（`PRR=0.0000`, `resp=75.00%`, `Acc=46.67%`, `del_hard=50.0%`, `Latency_p50=+0.34 s`）**，并在未见分布 `Spoken-GSM8K` 上实现 **`PRR: 0.8000 → 0.0000`** 的零样本话轮迁移。
+- **下一步（Phase 2）**：以 Phase 1 最优检查点为底座，结合 Phase 0 确立的预捕获多静态 CUDA Graph（$k \in \{1,2,3\}$, `p95 <= 69.28 ms`）与 `Spoken-M1 + Spoken-GSM8K-Train` 多步推理数据，启动听帧中段层潜空间循环与 FLAIR 式非因果专家后验蒸馏。

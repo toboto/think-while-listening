@@ -303,6 +303,7 @@ def train(args) -> None:
     log_rows = []
     t_start = time.perf_counter()
     post_pad_w = None if args.post_padding_weight < 0 else float(args.post_padding_weight)
+    post_sil_aud_w = None if args.post_silence_audio_weight < 0 else float(args.post_silence_audio_weight)
 
     for step in range(1, total_steps + 1):
         t_step = time.perf_counter()
@@ -328,6 +329,7 @@ def train(args) -> None:
                 user_end_frames=batch_user_ends,
                 response_token_weight=args.response_token_weight,
                 post_padding_weight=post_pad_w,
+                post_silence_audio_weight=post_sil_aud_w,
             )
             (loss / args.grad_accum).backward()
             tot_l += float(loss.item()) / args.grad_accum
@@ -393,6 +395,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--text-padding-weight", type=float, default=0.5)
     ap.add_argument("--response-token-weight", type=float, default=1.0, help="user_end 之后实词文本损失倍率")
     ap.add_argument("--post-padding-weight", type=float, default=-1.0, help=">=0 时覆盖 user_end 后空白帧权重")
+    ap.add_argument(
+        "--post-silence-audio-weight",
+        type=float,
+        default=-1.0,
+        help=">=0 时在 user_end 后的纯空闲静音帧（文本空白且 cb0=948）按比例缩放声学损失，消除 13:1 静音主导",
+    )
     ap.add_argument("--use-system-prompt", action="store_true", help="前置对齐 102 帧 NATF2 + 系统提示")
     ap.add_argument("--voice-prompt", default="NATF2.pt")
     ap.add_argument("--voice-prompt-dir", default=None)

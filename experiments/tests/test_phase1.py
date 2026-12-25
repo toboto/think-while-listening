@@ -505,3 +505,152 @@ def test_torch_grpo_window_loss_parity():
     loss.backward()
     assert cur.grad is not None and torch.isfinite(cur.grad).all()
     assert float(cur.grad[2].item()) == 0.0
+
+
+def test_post_silence_audio_weight_preserves_speech_and_cot():
+    # T=10, user_end=5
+    # t=2: user_end 前静音帧 (pad=3, cb0=948) -> 保持全权重 25.0
+    # t=5: user_end 后纯空闲静音帧 (pad=3, cb0=948) -> 缩放 0.05 => 1.25
+    # t=6: user_end 后开口语音帧 (word=42, cb0=512) -> 保持全权重 25.0
+    # t=7: user_end 后静音低速 CoT 帧 (word=55, cb0=948) -> 文本非空白，保留全声学监督 25.0
+    # t=8: user_end 后发音拖尾帧 (pad=3, cb0=700!=948) -> 声学非静音，保留全声学监督 25.0
+    tt = np.full((1, 1, 10), 3, dtype=np.int64)
+    tt[0, 0, 6] = 42
+    tt[0, 0, 7] = 55
+    at = np.full((1, 16, 10), 948, dtype=np.int64)
+    at[0, 0, 6] = 512
+    at[0, 0, 8] = 700
+    tm = np.ones((1, 1, 10), dtype=bool)
+    am = np.ones((1, 16, 10), dtype=bool)
+
+    tw, aw = build_sft_loss_weights_np(
+        tt,
+        tm,
+        am,
+        text_padding_weight=1.0,
+        first_codebook_weight_multiplier=25.0,
+        user_end_frames=[5],
+        response_token_weight=4.0,
+        post_padding_weight=0.1,
+        audio_target=at,
+        post_silence_audio_weight=0.05,
+        silence_cb0_token=948,
+    )
+    assert aw[0, 0, 2] == pytest.approx(25.0)
+    assert aw[0, 0, 5] == pytest.approx(25.0 * 0.05)
+    assert aw[0, 3, 5] == pytest.approx(1.0 * 0.05)
+    assert aw[0, 8, 5] == pytest.approx(0.0)  # 用户声道恒屏蔽
+    assert aw[0, 0, 6] == pytest.approx(25.0)
+    assert aw[0, 0, 7] == pytest.approx(25.0)
+    assert aw[0, 0, 8] == pytest.approx(25.0)
+    assert tw[0, 0, 5] == pytest.approx(0.1)
+    assert tw[0, 0, 6] == pytest.approx(4.0)
+
+
+def test_causal_wakeup_controller_strict_causality_and_disengage():
+    from phase1.online_gate import CausalWakeupController, OnlineTwoFactorGate, apply_pad_penalty_np
+
+    gate = OnlineTwoFactorGate(1.0, 0.5, theta=1.0, min_consecutive_frames=2, require_user_pause_or_end=True)
+    ctrl = CausalWakeupController(
+        gate=gate,
+        user_speech_rms_thr=0.008,
+        min_user_silent_frames=3,
+        fallback_silence_frames=16,
+        probe_pad_penalty=6.0,
+        fallback_base_penalty=4.0,
+        fallback_ramp_per_frame=1.0,
+    )
+
+    # 1) 用户尚未开口前的导引静音帧：即使探针虚高也绝不误触发
+    for _ in range(5):
+        assert ctrl.step(user_frame_rms=0.001, c_t=5.0, f_t=5.0) == 0.0
+
+    # 2) 用户活跃说话期：0 惩罚
+    for _ in range(10):
+        assert ctrl.step(user_frame_rms=0.05, c_t=5.0, f_t=5.0) == 0.0
+
+    # 3) 0.80s（10 帧）未完句内停顿：c_t, f_t 未达阈值且 10 < 16 -> 0 惩罚（零抢答）
+    for _ in range(10):
+        assert ctrl.step(user_frame_rms=0.001, c_t=-1.0, f_t=0.2) == 0.0
+
+    # 4) 用户继续说完后句（重置静音计数），随后进入句末静音且探针就绪 -> 第 3, 4 帧连续达标触发快路径
+    assert ctrl.step(user_frame_rms=0.04, c_t=-1.0, f_t=0.0) == 0.0
+    assert ctrl.step(user_frame_rms=0.001, c_t=1.2, f_t=0.4) == 0.0  # streak=1 < 3
+    assert ctrl.step(user_frame_rms=0.001, c_t=1.2, f_t=0.4) == 0.0  # streak=2 < 3
+    assert ctrl.step(user_frame_rms=0.001, c_t=1.2, f_t=0.4) == 0.0  # streak=3, gate streak=1
+    pen = ctrl.step(user_frame_rms=0.001, c_t=1.2, f_t=0.4)          # streak=4, gate streak=2 -> 触发!
+    assert pen == pytest.approx(6.0)
+    assert ctrl.first_trigger_mode == "probe"
+
+    # 验证空白惩罚足以将贪心 argmax 从 pad=3 翻转为起声词元 token=12
+    raw_logits = np.array([1.0, -2.0, -2.0, 5.0, -1.0, 3.5], dtype=np.float32)
+    assert int(np.argmax(raw_logits)) == 3
+    adj_logits = apply_pad_penalty_np(raw_logits, pen)
+    assert int(np.argmax(adj_logits)) == 5
+
+    # 5) 一旦模型吐出首个词（prev_model_spoke=True），控制器永久退出，绝不干扰后续 CoT 与收尾
+    assert ctrl.step(user_frame_rms=0.001, prev_model_spoke=True, c_t=5.0, f_t=5.0) == 0.0
+    for _ in range(25):
+        assert ctrl.step(user_frame_rms=0.001, prev_model_spoke=False, c_t=5.0, f_t=5.0) == 0.0
+
+    # 6) 无探针模式下超过 16 帧（1.28s）静音兜底渐进唤醒
+    ctrl_fb = CausalWakeupController(gate=None, fallback_silence_frames=16, fallback_base_penalty=4.0, fallback_ramp_per_frame=0.5)
+    assert ctrl_fb.step(user_frame_rms=0.05) == 0.0
+    for i in range(1, 18):
+        p_i = ctrl_fb.step(user_frame_rms=0.001)
+        if i < 16:
+            assert p_i == 0.0
+        elif i == 16:
+            assert p_i == pytest.approx(4.0)
+        else:
+            assert p_i == pytest.approx(4.5)
+    assert ctrl_fb.first_trigger_mode == "fallback"
+
+
+def test_mixed_group_temps_and_onset_band_truncation():
+    from phase1.train_duplexpo import build_window_grpo_records, parse_group_temperatures, score_episode_windows
+
+    assert parse_group_temperatures("", 3, 0.5, 0.6) == [(0.5, 0.6)] * 3
+    assert parse_group_temperatures("0.0,0.35,0.6,0.85", 4, 0.5, 0.5) == [
+        (0.0, 0.0),
+        (0.35, 0.35),
+        (0.6, 0.6),
+        (0.85, 0.85),
+    ]
+    assert parse_group_temperatures("0.0:0.0,0.5:0.7", 2, 0.8, 0.8) == [(0.0, 0.0), (0.5, 0.7)]
+    with pytest.raises(ValueError):
+        parse_group_temperatures("0.0,0.5", 4, 0.5, 0.5)
+    with pytest.raises(ValueError):
+        parse_group_temperatures("0.0,-0.2", 2, 0.5, 0.5)
+
+    twl_meta = {
+        "id": "rl_band_01",
+        "user_start": 0.4,
+        "user_end": 4.8,
+        "turns": [
+            {"speaker": "user", "start": 0.4, "end": 4.8},
+            {"speaker": "model", "start": 5.12, "end": 8.0},
+        ],
+        "pauses": [],
+        "events": [{"kind": "answerable", "time": 4.8}],
+        "meta": {"gold": "42"},
+    }
+    T = 130  # 10.4s @ 12.5Hz; ref_start_frame = round(5.12 / 0.08) = 64
+    tok_speak = [3] * T
+    rms_speak = [0.001] * T
+    for t in range(64, 100):
+        tok_speak[t] = 90
+        rms_speak[t] = 0.04
+    _, wins_sp = score_episode_windows(
+        twl_meta, tok_speak, rms_speak, "Let me work that out. The answer is 42.", "42", turn_max_frames=12
+    )
+    _, wins_ms = score_episode_windows(
+        twl_meta, [3] * T, [0.001] * T, "", "42", turn_max_frames=12
+    )
+    assert wins_sp[0]["correct"] is True
+    assert wins_sp[0]["end_frame"] == 64 + 12
+    assert wins_sp[0]["eval_end_frame"] > wins_sp[0]["end_frame"]
+
+    recs = build_window_grpo_records([wins_sp, wins_ms], no_penalize_spoken_wrong=True)
+    assert len(recs) == 2
+    assert all(r["end_frame"] == 76 for r in recs)

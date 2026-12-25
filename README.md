@@ -4,7 +4,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-3776AB.svg)](experiments/pyproject.toml)
-[![Stage: Phase 1B Explored](https://img.shields.io/badge/Stage-Phase%201B%20Explored-2EA44F.svg)](docs/10-phase1b-results-2026-12-16.md)
+[![Stage: Phase 1 Complete](https://img.shields.io/badge/Stage-Phase%201%20Complete-2EA44F.svg)](docs/11-phase1c-results-2026-12-18.md)
 
 ---
 
@@ -51,7 +51,17 @@
 |---|---|---|
 | **102 帧前缀对齐 + 单卡 GRPO 闭环** | 与 `LMGen.step` 前 6 步文本 logits 最大差 **`0.0703~0.1250`**（1 `bf16` ULP）；子进程 CUDA Graph（`p95 <= 38.02 ms`）+ CPU 切参考权重，峰值仅 `19.47 GB` | 验证单卡 24 GB 完全胜任 PersonaPlex-7B `DuplexPO` 强化学习闭环。 |
 | **`p1b_prefix_sft` / `p1b_duplexpo` v1** | `p1b_prefix_sft` 贪心 `0/60` 静默；v1 3 轮 GRPO 训练期 `resp: 1.000 -> 0.0703 -> 0.0078` | 定位出「13:1 静音 `audio_loss`」与「错答/抢答负优势淹没 `pad=3`」两类**静默坍塌（Silence Collapse）**机制。 |
-| **`p1b_duplexpo_v2`（`--no-penalize-spoken-wrong`）** | 训练期稳定收敛（R1→R2：`resp 0.9896 -> 0.8958`, `pause_fa 0.2794 -> 0.2432`, `kl_loss=0.0039`）；贪心评测 `resp=30.0%`, `Acc=21.67%`, **`PRR=0.0000`** | 彻底消除训练期崩盘，但仍凸显混合温度 `miss` 锚点与后段声学降权的必要性（当前最优仍为 `p1a_v2`：`48.33%`）。 |
+| **`p1b_duplexpo_v2`（`--no-penalize-spoken-wrong`）** | 训练期稳定收敛（R1→R2：`resp 0.9896 -> 0.8958`, `pause_fa 0.2794 -> 0.2432`, `kl_loss=0.0039`）；贪心评测 `resp=30.0%`, `Acc=21.67%`, **`PRR=0.0000`** | 彻底消除训练期崩盘，但仍凸显混合温度 `miss` 锚点与起声窄窗的必要性。 |
+
+### Phase 1C 收官实证亮点（LoRA 增益校准、混合温度 `DuplexPO v3` 与 `Spoken-GSM8K` 泛化，2026-12-18）
+
+完整实验机制、帕累托对照与精确账单核验见 [docs/11-phase1c-results-2026-12-18.md](docs/11-phase1c-results-2026-12-18.md)（RTX 4090，实花 `￥3.85 <= ￥4.20`，账户余额 `￥520.99`）：
+
+| 实验组 / 对比维度 | 核心实测结果 | 关键发现 |
+|---|---|---|
+| **Tier 1B · `tier1_scale24` (★ 最高准确率/覆盖率)** | `Spoken-M1` 60 题：**`Acc = 66.67%`（40/60，较基座 `+30.00 pt`）**，**`resp = 93.33%`（56/60）**，**`Latency_p50 = +0.16 s`**，`PRR = 0.1250`（降 `81.7%`）；**`delayed_easy = 90.0%`、`delayed_hard = 70.0%`（×14）** | 零训练将 `p1a_v2` 融合增益校准至 `0.75x`（`scale=24.0`），证实低秩子空间已内化延迟算术 CoT，满增益下的 40% 沉默纯属起声阈值过阻尼。 |
+| **Tier 3 · `tier3_duplexpo_v3` (★ 最优零抢话 RL)** | `Spoken-M1` 60 题：**`PRR = 0.0000`（0 抢话）**，**`resp = 75.00%`（较 `p1a_v2` `+15.00 pt`）**，`Acc = 46.67%`，**`delayed_hard = 50.0%`（`+15.0 pt`）**，`Latency_p50 = +0.34 s` | 混合温度 `(0.0, 0.35, 0.6, 0.85)` 捕获 `9/64` 条真贪心 `miss` 锚点 + 32 帧起声窄窗梯度，首次让单卡 RL 在零抢话下正向拉升贪心开口率与延迟难题准确率。 |
+| **OOD 泛化 · `Spoken-GSM8K` (`question_last` 40 题)** | **`PRR = 0.0000`**（vs Phase 0 基座 **`0.8000`**），**`TOR = 0.0000`**，`resp = 62.50%`，**`Latency_p50 = +0.26 s`**（`Acc = 0.00%` vs 基座 `2.50%`） | 话轮等待与准时开口机制零样本完美迁移至多句长故事应用题；多步数学推理能力边界清晰锚定 Phase 2 听帧潜循环（$k \in \{1,2,3\}$）。 |
 
 ---
 
@@ -62,7 +72,7 @@
 | 阶段 | 核心目标 | 当前状态 | 关键文档 |
 |---|---|---|---|
 | **Phase 0** | 冻结 PersonaPlex 零训练探针（帧预算上限 + 双因子线性读出） | **已完成（2026-12-01）** | [docs/07-phase0-results-2026-12-01.md](docs/07-phase0-results-2026-12-01.md) |
-| **Phase 1** | 最小显式思考基线（RUBATO 占位 vs 零延迟截断）+ 在线双因子开口门训练（SFT & DuplexPO GRPO） | **Phase 1A 最优 `p1a_v2` (`48.33%`, `PRR=0.000`) · Phase 1B 已跑通单卡 GRPO 并定位静默坍塌边界** | [docs/09](docs/09-phase1a-results-2026-12-07.md) · [docs/10](docs/10-phase1b-results-2026-12-16.md) · [docs/08](docs/08-phase1-design-2026-12-02.md) |
+| **Phase 1** | 最小显式思考基线（RUBATO 占位 vs 零延迟截断）+ 在线双因子开口门训练（SFT & DuplexPO GRPO） | **已完成（2026-12-18）**：`tier1_scale24` (`Acc=66.67%, resp=93.33%`) & `tier3_duplexpo_v3` (`PRR=0.000, resp=75.0%`) | [docs/11](docs/11-phase1c-results-2026-12-18.md) · [docs/10](docs/10-phase1b-results-2026-12-16.md) · [docs/09](docs/09-phase1a-results-2026-12-07.md) |
 | **Phase 2** | 潜空间思考 + 多静态 CUDA Graph 帧内自适应深度循环（$k \in \{1,2,3\}$）+ 共享退出门 | 待启动 | [plan/phases.md](plan/phases.md) |
 | **Phase 3** | 中途信息注入与修正动力学因果检验（`inject_contra` / `inject_new`） | 待启动 | [plan/phases.md](plan/phases.md) |
 
@@ -123,6 +133,7 @@ python phase0/analyze_probes.py \
 | **阶段零实证报告（2026-12-01）** | [docs/07-phase0-results-2026-12-01.md](docs/07-phase0-results-2026-12-01.md) | 4090D $k_{\max}=3$ 帧预算、Spoken-M1 无训循环对照、L28/L31 双因子探针实测 |
 | **Phase 1 实证报告（2026-12-07）** | [docs/09-phase1a-results-2026-12-07.md](docs/09-phase1a-results-2026-12-07.md) | 单卡 24 GB RTX 4090 LoRA SFT 消融（`Acc 48.33%`, `PRR 0.0000` vs 纯答案 `0.00%`）与重校准在线门验证 |
 | **Phase 1B 实证报告（2026-12-16）** | [docs/10-phase1b-results-2026-12-16.md](docs/10-phase1b-results-2026-12-16.md) | 102 帧系统提示前缀对齐、单卡 `DuplexPO` GRPO 闭环跑通与静默坍塌机制诊断 |
+| **Phase 1C 收官实证报告（2026-12-18）** | [docs/11-phase1c-results-2026-12-18.md](docs/11-phase1c-results-2026-12-18.md) | LoRA `0.75x` 增益校准（`Acc 66.67%, resp 93.33%`）、混合温度 `DuplexPO v3`（`PRR 0.000, resp 75.0%`）与 `Spoken-GSM8K` 话轮泛化 |
 | **Phase 1 设计与兼容审计（2026-12-02）** | [docs/08-phase1-design-2026-12-02.md](docs/08-phase1-design-2026-12-02.md) | `moshi-finetune` × `PersonaPlex-7B` × `DuplexPO` 源码兼容矩阵与 2,400 条训练配方 |
 | 分阶段实验计划 | [plan/phases.md](plan/phases.md) | 横切管线与 Phase 0–3 检查清单及最新勾选项 |
 | 文献清单 | [papers/reading-list.md](papers/reading-list.md) | arXiv 核心论文索引与精读笔记 |

@@ -55,13 +55,20 @@ def build_sft_loss_weights_np(
     user_end_frames: Sequence[int] | None = None,
     response_token_weight: float = 1.0,
     post_padding_weight: float | None = None,
+    audio_target: np.ndarray | None = None,
+    post_silence_audio_weight: float | None = None,
+    silence_cb0_token: int = 948,
 ) -> tuple[np.ndarray, np.ndarray]:
     """构造单样本/批处理的纯 NumPy 权重掩码（供单元测试与跨框架验证）。
 
     - `text_target`: `[B, 1, T]` 或 `[B, T]`
     - `text_mask`: `[B, 1, T]` 或 `[B, T]` bool
     - `audio_mask`: `[B, K_a, T]` bool（PersonaPlex 中 `K_a = 16`）
-    - 若传入 `user_end_frames`，在 `t >= user_end_frame` 应答区按 `response_token_weight` 与 `post_padding_weight` 做两区段加权。
+    - 若传入 `user_end_frames`：
+      - 文本流在 `t >= user_end_frame` 按 `response_token_weight` 与 `post_padding_weight` 做两区段加权；
+      - 声学流若同时传入 `post_silence_audio_weight`，在 `t >= user_end_frame` 的空闲纯静音帧
+        （文本为空白填充且第 0 语义码本等于 `silence_cb0_token`；未传 `audio_target` 时退化为按文本空白判别）
+        将模型声道权重乘以 `post_silence_audio_weight`，消除 13:1 后段静音梯度淹没起声信号，同时完整保留开口发声与静音 CoT 帧的声学监督。
     返回 `(text_weights, audio_weights)`，形状分别匹配 `text_mask`、`audio_mask`。
     """
     tm = np.asarray(text_mask, dtype=bool).copy()
@@ -97,6 +104,22 @@ def build_sft_loss_weights_np(
     aw = am.astype(np.float32)
     if aw.shape[1] > 0:
         aw[:, 0, :] *= float(first_codebook_weight_multiplier)
+
+    if user_end_frames is not None and post_silence_audio_weight is not None:
+        at = np.asarray(audio_target) if audio_target is not None else None
+        T_a = aw.shape[-1]
+        act_ch = min(active_audio_channels, aw.shape[1])
+        for b_idx, uef in enumerate(user_end_frames):
+            uf = max(0, int(uef))
+            if uf < T_a and act_ch > 0:
+                pad_1d = np.asarray(is_pad[b_idx], dtype=bool).reshape(-1)[uf:T_a]
+                if at is not None and at.shape[1] > 0:
+                    cb0_sil = np.asarray(at[b_idx, 0, uf:T_a] == int(silence_cb0_token), dtype=bool)
+                    idle_sil = pad_1d & cb0_sil
+                else:
+                    idle_sil = pad_1d
+                if idle_sil.any():
+                    aw[b_idx, :act_ch, uf:T_a][:, idle_sil] *= float(post_silence_audio_weight)
     return tw, aw
 
 
@@ -151,8 +174,9 @@ def _get_lora_linear_cls():
             return self.frozen_linear.bias
 
         @torch.no_grad()
-        def merge_weight(self) -> torch.Tensor:
-            scale = self.scaling / self.rank
+        def merge_weight(self, scaling_override: float | None = None) -> torch.Tensor:
+            eff_scaling = self.scaling if scaling_override is None else float(scaling_override)
+            scale = eff_scaling / self.rank
             delta = (self.lora_B.float() @ self.lora_A.float()) * scale
             return (self.frozen_linear.weight.float() + delta).to(dtype=self.frozen_linear.weight.dtype)
 
@@ -321,6 +345,8 @@ def compute_masked_sft_loss(
     user_end_frames: Sequence[int] | None = None,
     response_token_weight: float = 1.0,
     post_padding_weight: float | None = None,
+    post_silence_audio_weight: float | None = None,
+    silence_cb0_token: int = 948,
 ):
     """在 PersonaPlex `LMModel` 上计算支持系统提示前缀、前缀遮罩、用户声道屏蔽与两区段防静默加权的损失。
 
@@ -384,6 +410,22 @@ def compute_masked_sft_loss(
     a_w = a_mask.float()
     if a_w.shape[1] > 0:
         a_w[:, 0, :] *= float(first_codebook_weight_multiplier)
+    if user_end_frames is not None and post_silence_audio_weight is not None:
+        T_a = a_w.shape[-1]
+        act_ch = min(active_audio_channels, a_w.shape[1])
+        for b_idx, uef in enumerate(user_end_frames):
+            uf = max(0, int(uef))
+            if uf < T_a and act_ch > 0:
+                pad_1d = is_pad[b_idx, 0, uf:T_a]
+                cb0_sil = a_safe[b_idx, 0, uf:T_a] == int(silence_cb0_token)
+                idle_sil = pad_1d & cb0_sil
+                if idle_sil.any():
+                    scale_vec = torch.where(
+                        idle_sil,
+                        a_w.new_full(idle_sil.shape, float(post_silence_audio_weight)),
+                        a_w.new_ones(idle_sil.shape),
+                    )
+                    a_w[b_idx, :act_ch, uf:T_a] = a_w[b_idx, :act_ch, uf:T_a] * scale_vec.unsqueeze(0)
     a_w_flat = a_w.reshape(-1)
     a_valid = a_w_flat > 0
     if a_valid.any():
@@ -408,8 +450,13 @@ def save_lora_only(lm_model, out_path: str | Path) -> Path:
     return p
 
 
-def export_merged_safetensors(lm_model, out_path: str | Path) -> Path:
-    """将 LoRALinear 合并回原生 PersonaPlex nn.Linear 权重名并保存，零修改适配 personaplex_probe.py。"""
+def export_merged_safetensors(
+    lm_model,
+    out_path: str | Path,
+    *,
+    scaling_override: float | None = None,
+) -> Path:
+    """将 LoRALinear 合并回原生 PersonaPlex nn.Linear 权重名并保存，支持按需覆盖融合缩放因子做零训练校准。"""
     import safetensors.torch
 
     LoRALinear = _get_lora_linear_cls()
@@ -427,7 +474,9 @@ def export_merged_safetensors(lm_model, out_path: str | Path) -> Path:
             parent_name, attr = key.split(".frozen_linear.", 1)
             mod = lora_parents[parent_name]
             if attr == "weight":
-                merged[f"{parent_name}.weight"] = mod.merge_weight().detach().cpu().contiguous()
+                merged[f"{parent_name}.weight"] = (
+                    mod.merge_weight(scaling_override=scaling_override).detach().cpu().contiguous()
+                )
             else:
                 merged[f"{parent_name}.{attr}"] = tensor.detach().cpu().contiguous()
         else:

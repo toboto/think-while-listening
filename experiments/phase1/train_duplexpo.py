@@ -41,6 +41,40 @@ from .train_sft import DEFAULT_SYSTEM_PROMPT, collect_system_prompt_prefix_emb
 from twl.eval.answer import numeric_match
 
 
+def parse_group_temperatures(
+    group_temps: str,
+    group_size: int,
+    default_temp_text: float,
+    default_temp_audio: float,
+) -> list[tuple[float, float]]:
+    """解析组内混合采样温度表（如 `'0.0,0.35,0.6,0.85'` 或 `'0.0:0.0,0.5:0.6,...'`）。
+
+    当 `group_temps` 为空字符串时退化为全组统一 `(default_temp_text, default_temp_audio)`；
+    当某条设为 `0.0` 时，该条作为同题贪心锚点（直接暴露贪心静默 `miss`，与同组高温开口样本形成高信噪比正负对比）。
+    """
+    if group_size <= 0:
+        raise ValueError(f"group_size 必须 > 0，收到 {group_size}")
+    spec = (group_temps or "").strip()
+    if not spec:
+        return [(float(default_temp_text), float(default_temp_audio)) for _ in range(group_size)]
+
+    parts = [p.strip() for p in spec.split(",") if p.strip()]
+    if len(parts) != group_size:
+        raise ValueError(f"--group-temps 元素个数 ({len(parts)}) 必须等于 --group-size ({group_size}): {group_temps!r}")
+
+    out: list[tuple[float, float]] = []
+    for item in parts:
+        if ":" in item:
+            tt_s, ta_s = item.split(":", 1)
+            tt, ta = float(tt_s), float(ta_s)
+        else:
+            tt = ta = float(item)
+        if tt < 0.0 or ta < 0.0:
+            raise ValueError(f"采样温度不能为负数: {item!r}")
+        out.append((tt, ta))
+    return out
+
+
 def score_episode_windows(
     twl_meta: dict,
     text_tokens: Sequence[int],
@@ -53,8 +87,14 @@ def score_episode_windows(
     miss_penalty: float = -1.0,
     false_alarm_penalty: float = -0.5,
     lambda_acc: float = 1.5,
+    turn_max_frames: int = 0,
 ) -> tuple[list[TWLWindow], list[dict[str, Any]]]:
-    """切分一条对话的关键窗口，并按 DuplexPO FCDR + 算术正误计算逐窗奖励。"""
+    """切分一条对话的关键窗口，并按 DuplexPO FCDR + 算术正误计算逐窗奖励。
+
+    当 `turn_max_frames > 0` 时，打分仍基于完整回复窗解码（确保完整 CoT 与句末数字被准确识别），
+    但返回用于策略梯度的 `end_frame` 截断至 `reference_start_frame + turn_max_frames`，
+    将 GRPO 梯度聚焦于起声与前段思考启动区，避免被句末长拖尾空白帧稀释。
+    """
     n_frames = len(text_tokens)
     total_dur = n_frames * frame_sec
     windows = build_twl_windows(twl_meta, frame_sec=frame_sec, total_duration_s=total_dur)
@@ -81,12 +121,17 @@ def score_episode_windows(
             miss_penalty=miss_penalty,
             false_alarm_penalty=false_alarm_penalty,
         )
+        pg_ef = ef
+        if turn_max_frames > 0 and w.kind == "turn":
+            cap_ef = int(w.reference_start_frame) + int(turn_max_frames)
+            pg_ef = min(ef, max(sf + 1, cap_ef))
         results.append(
             {
                 "window_id": w.window_id,
                 "kind": w.kind,
                 "start_frame": sf,
-                "end_frame": ef,
+                "end_frame": pg_ef,
+                "eval_end_frame": ef,
                 "reward": float(sc["total"]),
                 "fcdr": float(sc["fcdr"]),
                 "acc_bonus": float(sc["acc_bonus"]),
@@ -231,15 +276,20 @@ def _rollout_worker(args) -> None:
     lm = loaders.get_moshi_lm(args.rollout_merged_weight, device=args.device)
     lm.eval()
 
+    temp_schedule = parse_group_temperatures(
+        args.group_temps, args.group_size, args.temp_text, args.temp_audio
+    )
+    init_tt, init_ta = temp_schedule[0]
+
     lm_gen = LMGen(
         lm,
         audio_silence_frame_cnt=int(0.5 * mimi.frame_rate),
         sample_rate=mimi.sample_rate,
         device=args.device,
         frame_rate=mimi.frame_rate,
-        use_sampling=True,
-        temp=args.temp_audio,
-        temp_text=args.temp_text,
+        use_sampling=(init_tt > 0.0 or init_ta > 0.0),
+        temp=init_ta if init_ta > 0.0 else 1.0,
+        temp_text=init_tt if init_tt > 0.0 else 1.0,
         prefill_system_prompt=True,
         pin_system_prompt=True,
     )
@@ -249,8 +299,16 @@ def _rollout_worker(args) -> None:
 
     # warmup
     from moshi.offline import warmup
+    from moshi.utils.compile import CUDAGraphed
 
     warmup(mimi, other_mimi, lm_gen, args.device, int(mimi.sample_rate / mimi.frame_rate))
+    disable_graph = lm.device.type != "cuda"
+    init_depth_key = round(float(init_ta), 6) if (init_tt > 0.0 or init_ta > 0.0) and init_ta > 0.0 else 0.0
+    depth_graphs: dict[float, Any] = {init_depth_key: lm_gen._streaming_state.graphed_depth}
+    for tt_g, ta_g in temp_schedule[1:]:
+        d_key = round(float(ta_g), 6) if (tt_g > 0.0 or ta_g > 0.0) and ta_g > 0.0 else 0.0
+        if d_key not in depth_graphs:
+            depth_graphs[d_key] = CUDAGraphed(lm_gen.depformer_step, disable=disable_graph)
     vp_dir = _get_voice_prompt_dir(args.voice_prompt_dir, hf_repo)
     vp_path = os.path.join(vp_dir, args.voice_prompt)
     if vp_path.endswith(".pt"):
@@ -275,6 +333,13 @@ def _rollout_worker(args) -> None:
         pcm = np.concatenate([pcm, np.zeros((pcm.shape[0], n_tail), dtype=pcm.dtype)], axis=1)
 
         for g in range(args.group_size):
+            tt_g, ta_g = temp_schedule[g]
+            d_key = round(float(ta_g), 6) if (tt_g > 0.0 or ta_g > 0.0) and ta_g > 0.0 else 0.0
+            lm_gen.use_sampling = (tt_g > 0.0) or (ta_g > 0.0)
+            lm_gen.temp_text = float(tt_g)
+            lm_gen.temp = float(ta_g)
+            lm_gen._streaming_state.graphed_depth = depth_graphs[d_key]
+
             mimi.reset_streaming()
             other_mimi.reset_streaming()
             lm_gen.reset_streaming()
@@ -308,6 +373,8 @@ def _rollout_worker(args) -> None:
                     "text_tokens": txt_toks,
                     "frame_rms": rms_list,
                     "decoded_text": "".join(pieces).strip(),
+                    "temp_text": float(tt_g),
+                    "temp_audio": float(ta_g),
                 }
             )
     torch.save(results, args.rollout_out)
@@ -436,6 +503,8 @@ def train(args) -> None:
             "--seed",
             str(args.seed + rnd * 1000),
         ]
+        if args.group_temps:
+            cmd.extend(["--group-temps", args.group_temps])
         if args.hf_repo:
             cmd.extend(["--hf-repo", args.hf_repo])
         if args.mimi_weight:
@@ -467,6 +536,7 @@ def train(args) -> None:
                 miss_penalty=args.miss_penalty,
                 false_alarm_penalty=args.false_alarm_penalty,
                 lambda_acc=args.lambda_acc,
+                turn_max_frames=args.turn_max_frames,
             )
             all_win_scores.append(wins)
             for w in wins:
@@ -540,7 +610,8 @@ def train(args) -> None:
                     wl, pl, kl = compute_grpo_window_loss(
                         cur_lp, ref_lp, w_mask, rec["advantage"], kl_beta=args.kl_beta
                     )
-                    r_loss = r_loss + wl / len(recs)
+                    w_scale = 1.0 if rec["kind"] == "turn" else float(args.pause_loss_weight)
+                    r_loss = r_loss + (w_scale * wl) / len(recs)
                     tot_pol += float(pl.item())
                     tot_kl += float(kl.item())
                     tot_loss += float(wl.item())
@@ -600,11 +671,28 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--tail-silence-sec", type=float, default=6.0)
     ap.add_argument("--temp-text", type=float, default=0.8)
     ap.add_argument("--temp-audio", type=float, default=0.8)
+    ap.add_argument(
+        "--group-temps",
+        default="",
+        help="可选：逗号分隔的组内混合采样温度表（如 '0.0,0.35,0.6,0.85'），第 0 条 0.0 作贪心锚点",
+    )
     ap.add_argument("--lr", type=float, default=5e-6)
     ap.add_argument("--kl-beta", type=float, default=0.04)
     ap.add_argument("--miss-penalty", type=float, default=-1.0)
     ap.add_argument("--false-alarm-penalty", type=float, default=-0.5)
     ap.add_argument("--lambda-acc", type=float, default=1.5)
+    ap.add_argument(
+        "--turn-max-frames",
+        type=int,
+        default=0,
+        help=">0 时将 turn 窗策略梯度掩码限制在 reference_start_frame 后最多 N 帧，聚焦起声与前段 CoT",
+    )
+    ap.add_argument(
+        "--pause-loss-weight",
+        type=float,
+        default=1.0,
+        help="可答前停顿窗相对于回复窗的损失权重缩放（如 0.25，防止停顿负梯度压倒开口唤醒）",
+    )
     ap.add_argument(
         "--no-penalize-spoken-wrong",
         action="store_true",
